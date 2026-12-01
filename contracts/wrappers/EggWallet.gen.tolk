@@ -153,6 +153,7 @@ fun EggWallet.sendClaimCredit(
     self,
     from: address,
     queryId: uint64,
+    minted: coins,
     cumulative: coins,
     next: cell?,
     config: SendParams = {},
@@ -161,7 +162,7 @@ fun EggWallet.sendClaimCredit(
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: ClaimCredit { queryId, cumulative, next },
+        body: ClaimCredit { queryId, minted, cumulative, next },
     });
     return net.send(from, genericMsg);
 }

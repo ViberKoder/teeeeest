@@ -219,7 +219,7 @@ get fun `test claim: only the wallet owner can ask, and not while another claim 
     val notOwner = claim(wallet, env.bob.address, root, ALICE_EGGS, t.aliceProof);
     expect(notOwner).toHaveFailedTx<AskToClaim>({ to: wallet.address, exitCode: Errors.NotOwner });
 
-    val lowGas = wallet.sendAskToClaim(env.alice.address, 0, ALICE_EGGS, t.aliceProof, root, null, { value: 10000000 });
+    val lowGas = wallet.sendAskToClaim(env.alice.address, 0, ALICE_EGGS, t.aliceProof, root, null, { value: 1000000 });
     expect(lowGas).toHaveFailedTx<AskToClaim>({ to: wallet.address, exitCode: Errors.NotEnoughGas });
 
     // a wallet whose lock is still running refuses a second request
