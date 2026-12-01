@@ -2,11 +2,16 @@
 import { api, db } from 'sdk';
 import { and, eq, lt, sql } from 'sdk/db';
 import { posts } from '../schema.js';
-import { APP_URL } from './config.js';
+import { APP_URL, BOT_USERNAME } from './config.js';
 import { quietly } from './telegram.js';
 
 export const POST_DATA = 'h';
-export const hatchKeyboard = (n) => ({ inline_keyboard: [[{ text: `🥚 Hatch${n ? ` · ${n}` : ''}`, callback_data: POST_DATA }]] });
+// Two buttons: Hatch (a callback: works in the channel itself) and Open (a link: still works in every forwarded copy and carries
+// the player into the app).
+export const hatchKeyboard = (n) => ({ inline_keyboard: [[
+  { text: `🥚 Hatch${n ? ` · ${n}` : ''}`, callback_data: POST_DATA },
+  { text: '📱 Open Egg', url: `https://t.me/${BOT_USERNAME}?startapp=post` },
+]] });
 
 export async function publishPost({ chatId, username, caption, by, now }) {
   const m = await api.sendPhoto({

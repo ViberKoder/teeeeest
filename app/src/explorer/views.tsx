@@ -233,29 +233,3 @@ export function MapView({ d }: { d: ExplorerData }) {
   );
 }
 
-// ---------------------------------------------------------------- channel battles
-const weekOf = (t: number) => Math.floor((t - 4 * 86400) / 604800);
-export function BattlesView({ d }: { d: ExplorerData }) {
-  const last = d.beacons[d.beacons.length - 1];
-  const board = d.live?.battle?.board ?? (last?.bt ?? []).map(([title, score, players], i) => ({ rank: i + 1, chatId: i, title, username: null as string | null, score, players }));
-  const endsAt = d.live?.battle?.endsAt ?? (weekOf(Math.floor(Date.now() / 1000)) + 1) * 604800 + 4 * 86400;
-  const left = Math.max(0, endsAt - Math.floor(Date.now() / 1000));
-  const top = Math.max(1, ...board.map((b) => b.score));
-  return (
-    <Card title="Channel battles" right={<span className="muted">ends in {Math.floor(left / 86400)}d {Math.floor((left % 86400) / 3600)}h</span>}>
-      <p className="note" style={{ marginTop: 0 }}>One Hatch a day under a channel’s post scores a point for that channel. When the week ends, the three best channels pay EGG to everyone who hatched there.</p>
-      <div className="table">
-        <div className="tr th c4"><span>Channel</span><span className="r">Hatches</span><span className="r">Players</span><span>Share of the leader</span></div>
-        {board.map((b) => (
-          <a key={b.chatId} className="tr c4" href={b.username ? `https://t.me/${b.username}` : undefined} target="_blank" rel="noreferrer">
-            <span>{['🥇', '🥈', '🥉'][b.rank - 1] ?? `${b.rank}.`} <b>{b.title}</b></span>
-            <span className="r"><b>{b.score.toLocaleString('en')}</b></span>
-            <span className="r">{b.players.toLocaleString('en')}</span>
-            <span><em className="pbar wide"><i style={{ width: `${(b.score / top) * 100}%` }} /></em></span>
-          </a>
-        ))}
-        {board.length === 0 && <Empty>No hatches yet this week. Be the first channel on the board.</Empty>}
-      </div>
-    </Card>
-  );
-}

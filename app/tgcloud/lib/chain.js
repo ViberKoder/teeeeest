@@ -62,3 +62,27 @@ export async function publisherKeyOf(minter) {
   if (!s) throw new Error('not a token contract');
   return num(s[0]).toString(16).padStart(64, '0');
 }
+
+/** The EGG a wallet holds on-chain (jetton units), 0n when it has no jetton wallet yet. Used to verify the "first claim" task. */
+export async function jettonBalanceOf(address, minter) {
+  const r = await fetch(`${TONAPI}/accounts/${address}/jettons/${minter}`);
+  if (r.status === 404) return 0n;
+  if (!r.ok) throw new Error(`tonapi jetton ${r.status}`);
+  return BigInt((await r.json()).balance ?? 0);
+}
+
+/** True once the wallet has sent EGG to another address (the "first transfer" task). Looks at the wallet's recent jetton history. */
+export async function hasSentJetton(address, minter) {
+  const r = await fetch(`${TONAPI}/accounts/${address}/jettons/${minter}/history?limit=50`);
+  if (r.status === 404) return false;
+  if (!r.ok) throw new Error(`tonapi history ${r.status}`);
+  const events = (await r.json()).events ?? [];
+  const me = address.toLowerCase();
+  return events.some((e) => (e.actions ?? []).some((a) => {
+    const t = a.JettonTransfer;
+    if (!t) return false;
+    const from = String(t.sender?.address ?? '').toLowerCase();
+    const to = String(t.recipient?.address ?? '').toLowerCase();
+    return from === me && to && to !== me;
+  }));
+}
