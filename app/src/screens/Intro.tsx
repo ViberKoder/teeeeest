@@ -19,7 +19,7 @@ export function IntroPage({ onClose }: { onClose: () => void }) {
     <Page title="How It Works" onBack={onClose} bottomSpace>
       <div style={{ position: 'relative', height: 190, marginTop: 0 }}><Egg3D energy={0.5} /></div>
       <div className="stack" style={{ gap: 4, marginTop: 8 }}>
-        <div className="info-row"><span className="ic"><Sparkle /></span><div><b>Hatch EGG</b><span>Tap Hatch on eggs in chats and channels, play, invite friends. Every hatch is +1 EGG.</span></div></div>
+        <div className="info-row"><span className="ic"><Sparkle /></span><div><b>Hatch EGG</b><span>One egg a day under the Egg post. Send an egg to a friend who has never played: you both get +1 (+3 with Premium). One egg per friend. Only 1 billion eggs will ever exist.</span></div></div>
         <div className="info-row"><span className="ic"><Shield /></span><div><b>Proven on-chain</b><span>Your balance is sealed in a public Merkle root and enforced by the token contract. Nobody, not even us, can take back what is recorded.</span></div></div>
         <div className="info-row"><span className="ic"><Gift /></span><div><b>Yours, in Telegram</b><span>Your wallet is tied to your Telegram account, with no seed phrase to lose. Claim and send EGG in a couple of taps.</span></div></div>
       </div>

@@ -1,11 +1,12 @@
-// Private chat commands: /start (with ref_ / send_ links), /send, /balance, and for admins /post and /stats.
+// Private chat commands: /start (with send- links), /send, /balance, and for admins /post and /stats. In groups: forwards of the Egg post pay.
 import { api, db } from 'sdk';
 import { eq } from 'sdk/db';
 import { chats } from '../schema.js';
+import { getSettings } from '../lib/settings.js';
+import { POST_FORWARD_MIN_MEMBERS } from '../lib/config.js';
 import { APP_URL, BOT_USERNAME } from '../lib/config.js';
-import { balanceOf, ensureUser, fmtEgg, setReferrer } from '../lib/ledger.js';
-import { battleReply, settleBattle } from '../lib/battle.js';
-import { publishPost } from '../lib/posts.js';
+import { balanceOf, credit, ensureUser, fmtEgg } from '../lib/ledger.js';
+import { findPost, publishPost } from '../lib/posts.js';
 import { computeStats } from '../lib/stats.js';
 import { esc, isAdmin } from '../lib/telegram.js';
 
@@ -37,19 +38,24 @@ export default async function (m) {
     if (!who) return say(m.chat.id, 'Usage: <code>/send @username 10</code> — they don’t need to have opened the wallet yet.');
     return sendLink(m.chat.id, private_, who, amount);
   }
-  if (cmd === '/battle') {
-    await settleBattle(now).catch(() => null);
-    const b = await battleReply(now);
-    const days = Math.max(0, Math.ceil((b.endsAt - now) / 86400));
-    const rows = b.board.map((r) => `${['🥇', '🥈', '🥉'][r.rank - 1] ?? `${r.rank}.`} <b>${esc(r.title)}</b> · ${r.score} hatches · ${r.players} players`);
-    return say(m.chat.id, `<b>Channel battle</b> · ${days} day${days === 1 ? '' : 's'} left\n\n${rows.join('\n') || 'No hatches yet this week. Tap Hatch under the post!'}\n\nOne Hatch a day under any post scores a point for its channel. The top 3 channels win EGG for everyone who hatched there.`);
+  // A forward of the Egg post into a group where the bot is: one egg per player per group per day, only for groups with real people.
+  // (A forward is the original post's own spread: it brings its views and the Hatch button's link with it.)
+  const fo = m.forward_origin;
+  if (!private_ && fo?.type === 'channel' && fo.chat && fo.message_id && (await findPost(fo.chat.id, fo.message_id))) {
+    const members = await api.getChatMemberCount({ chat_id: m.chat.id }).catch(() => 0);
+    if (members >= POST_FORWARD_MIN_MEMBERS) {
+      await ensureUser(m.from.id, now, m.from.language_code, Boolean(m.from.is_premium));
+      const S = await getSettings();
+      const day = Math.floor(now / 86400);
+      await credit({ tgId: m.from.id, amount: S.reward.forward, kind: 'forward', ref: `fwd:${m.from.id}:${m.chat.id}:${day}`, now });
+    }
+    return;
   }
   if (!private_) return;
-  await ensureUser(m.from.id, now, m.from.language_code);
+  await ensureUser(m.from.id, now, m.from.language_code, Boolean(m.from.is_premium));
 
   if (cmd === '/start') {
     const p = args[0] ?? '';
-    if (p.startsWith('ref_')) await setReferrer(m.from.id, Number(p.slice(4)), now);
     if (p.startsWith('send-')) {
       const [, who, raw] = p.split('-');
       const amount = (raw ?? '').replace('p', '.');
@@ -57,12 +63,12 @@ export default async function (m) {
     }
     return say(
       m.chat.id,
-      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under a post once a day: +1 EGG, and a point for its channel in the weekly <b>battle</b> (/battle)\n• Send an egg to any chat: type <code>@' + BOT_USERNAME + '</code> — a friend hatches it, you both get +1. When someone you invited sends an egg that gets hatched, you earn +1 too\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to.',
+      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
       openWallet(),
     );
   }
   if (cmd === '/balance' || cmd === '/me') {
-    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nInvite link: https://t.me/${BOT_USERNAME}?start=ref_${m.from.id}`, openWallet());
+    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nSend a friend an egg: type @${BOT_USERNAME} in any chat.`, openWallet());
   }
 
   // ---- admins ----
@@ -89,5 +95,5 @@ export default async function (m) {
     const s = await computeStats(now);
     return say(m.chat.id, `<b>Stats</b>\nPlayers: ${s.users} (wallets: ${s.wallets})\nEGG promised: ${fmtEgg(s.promised)}\nToday: ${fmtEgg(s.today)} EGG, ${s.newUsersToday} new players\nPosts: ${s.posts}, views: ${s.views}, hatches: ${s.postHatches}\nEggs sent in chats: ${s.eggs}\nNewest root: #${s.root?.seq ?? '—'}`);
   }
-  return say(m.chat.id, 'Commands: /start, /balance, /battle, <code>/send @username 10</code>' + ((await isAdmin(m.from.id)) ? ', /post [@channel] [text], /stats, /admin' : ''), openWallet());
+  return say(m.chat.id, 'Commands: /start, /balance, <code>/send @username 10</code>' + ((await isAdmin(m.from.id)) ? ', /post [@channel] [text], /stats, /admin' : ''), openWallet());
 }

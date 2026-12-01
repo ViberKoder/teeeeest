@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cfg, endpoints } from '../config';
-import { confirmNative, haptic, openExternal, shareLink, tgUserId } from '../lib/tg';
+import { confirmNative, haptic, openExternal, shareLink } from '../lib/tg';
 import { NeedTonError } from '../provider/tg';
 import { useWallet } from '../state/wallet';
 import { Copy, External, Key, Lock } from '../ui/Icons';
@@ -135,8 +135,8 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
         <Row onClick={() => openExternal(`${endpoints.explorer}/${addr}`)} icon={ic(<External width={18} height={18} />)} title="View in explorer" />
       </Section>
 
-      <Section title="EGG" footer="Friends you invite earn as usual; you get 25% on top of what they earn.">
-        <Row onClick={() => shareLink(`https://t.me/${cfg.bot}?start=ref_${tgUserId()}`, 'Hatch eggs with me and earn EGG 🥚')} icon={ic(<span>🤝</span>)} title="Invite friends" subtitle="+25% of what they earn" />
+      <Section title="EGG" footer="Send an egg to a friend who has never played: you both earn.">
+        <Row onClick={() => shareLink(`https://t.me/${cfg.bot}?startapp=post`, 'Hatch an egg with me every day 🥚')} icon={ic(<span>🤝</span>)} title="Share Egg" subtitle="Bring friends to the Egg post" />
         {w.data.me?.is_admin && <Row onClick={() => location.assign('/admin/')} icon={ic(<span>🛠</span>)} title="Admin panel" subtitle="Token, game settings, posts, players" />}
         <Row onClick={() => location.assign('/explorer/')} icon={ic(<span>📊</span>)} title="Project explorer" subtitle="Live numbers, checkable against the blockchain" />
       </Section>

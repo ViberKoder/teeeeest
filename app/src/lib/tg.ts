@@ -30,6 +30,8 @@ interface TgWebApp {
     hideProgress(): void;
     hide(): void;
   };
+  /** Opens the chat picker and types `@bot <query>` there: how a player sends an egg (to people and groups, or to channels). */
+  switchInlineQuery?(query: string, chooseChatTypes?: string[]): void;
   /** Per-user storage that Telegram keeps with the account and syncs across devices. */
   CloudStorage?: {
     getItem(key: string, cb: Cb<string>): void;
@@ -113,6 +115,13 @@ export const cloud = {
   },
 };
 
+/** "Send egg": pick a chat and the bot's inline egg appears there. `channels` sends an egg for a whole channel instead. */
+export function sendEggInline(kind: 'friend' | 'channel') {
+  const types = kind === 'channel' ? ['channels'] : ['users', 'groups'];
+  if (tg?.switchInlineQuery) tg.switchInlineQuery('', types);
+  else window.open(`https://t.me/${(import.meta.env.VITE_BOT_USERNAME as string) || 'hatchapp'}`, '_blank', 'noopener');
+}
+
 export function shareLink(url: string, text: string) {
   const link = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   if (tg?.openTelegramLink) tg.openTelegramLink(link);
@@ -127,12 +136,4 @@ export function tgUserId(): number {
   } catch {
     return 0;
   }
-}
-
-/** The squad a friend's invitation link points at: t.me/<bot>?startapp=squad_<id>. */
-export function squadFromLink(): number | null {
-  const raw = new URLSearchParams(location.hash.slice(1)).get('tgWebAppStartParam')
-    ?? (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp?.initDataUnsafe?.start_param ?? '';
-  const m = /^squad_(\d{1,9})$/.exec(raw);
-  return m ? Number(m[1]) : null;
 }

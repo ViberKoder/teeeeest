@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { cfg, endpoints } from '../config';
 import { formatUnits, shortAddr } from '../lib/format';
-import { haptic, openExternal, squadFromLink } from '../lib/tg';
+import { api, type TasksReply } from '../api/server';
+import { haptic, openExternal, sendEggInline } from '../lib/tg';
 import { useWallet } from '../state/wallet';
 import { Egg3D } from '../ui/Egg3D';
 import { EggMark, TonMark } from '../ui/Egg';
@@ -15,11 +16,9 @@ const ClaimPage = lazy(() => import('./Claim').then((m) => ({ default: m.ClaimPa
 const IntroPage = lazy(() => import('./Intro').then((m) => ({ default: m.IntroPage })));
 const ReceivePage = lazy(() => import('./Receive').then((m) => ({ default: m.ReceivePage })));
 const SendPage = lazy(() => import('./Send').then((m) => ({ default: m.SendPage })));
-const SquadsPage = lazy(() => import('./Squads').then((m) => ({ default: m.SquadsPage })));
-const MapPage = lazy(() => import('./MapPage').then((m) => ({ default: m.MapPage })));
 const SettingsPage = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsPage })));
 
-type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro' | 'squads' | 'map';
+type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro';
 
 const Swap = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -41,6 +40,21 @@ const dayLabel = (t: number) => {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 };
 
+/** The small one-time tasks. The bot checks them on the chain, so the list refreshes from the server, never from this screen's word. */
+function Tasks() {
+  const [t, setT] = useState<TasksReply | null>(null);
+  useEffect(() => { api.tasks().then(setT).catch(() => null); }, []);
+  if (!t) return null;
+  const E = 1_000_000_000n;
+  const eggs = (v: string) => Number(BigInt(v) / E);
+  return (
+    <Section title="Tasks">
+      <Row icon={<span className="row-icon icon-egg"><EggMark /></span>} title="Claim your first EGG on-chain" subtitle="Move your eggs into your own wallet" trailing={<span className="num">{t.claim ? '✓' : `+${eggs(t.reward.claim)}`}</span>} />
+      <Row icon={<span className="row-icon icon-egg"><EggMark /></span>} title="Send EGG to a friend" subtitle="Your first transfer to another wallet" trailing={<span className="num">{t.transfer ? '✓' : `+${eggs(t.reward.transfer)}`}</span>} />
+    </Section>
+  );
+}
+
 export function Home() {
   const w = useWallet();
   const toast = useToast();
@@ -52,9 +66,7 @@ export function Home() {
     history.replaceState(null, '', location.pathname + location.hash); // once: a reload must not reopen it
     return p;
   });
-  // a friend's invitation (t.me/<bot>?startapp=squad_<id>) opens the squads page
-  const [joinId] = useState<number | null>(() => squadFromLink());
-  const [open, setOpen] = useState<Open>(prefill ? 'send' : joinId ? 'squads' : w.firstRun ? 'intro' : null);
+  const [open, setOpen] = useState<Open>(prefill ? 'send' : w.firstRun ? 'intro' : null);
   const [burst, setBurst] = useState(0);
   const { data, provider } = w;
   const D = cfg.token.decimals;
@@ -170,9 +182,10 @@ export function Home() {
       )}
 
       <div className="duo">
-        <button onClick={() => setOpen('squads')}><span>🛡</span><b>Squads</b><i>Hatch with a team</i></button>
-        <button onClick={() => setOpen('map')}><span>🌍</span><b>Egg map</b><i>Where the eggs travel</i></button>
+        <button onClick={() => { haptic.tap?.(); sendEggInline('friend'); }}><span>🥚</span><b>Send an egg</b><i>A new friend: you both earn</i></button>
+        <button onClick={() => { haptic.tap?.(); sendEggInline('channel'); }}><span>📣</span><b>Egg for a channel</b><i>Every new subscriber earns</i></button>
       </div>
+      <Tasks />
       <div className="notice">Your balance is public due to blockchain transparency.</div>
       <button className="btn link" style={{ marginTop: 4 }} onClick={() => setOpen('intro')}>How does it work?</button>
       {data.error && <p className="hint bad center" style={{ marginTop: 10 }}>{data.error}</p>}
@@ -182,8 +195,6 @@ export function Home() {
       {open === 'receive' && <ReceivePage onClose={close} />}
       {open === 'claim' && <ClaimPage onClose={(hatched?: boolean) => { close(); if (hatched) setBurst((b) => b + 1); }} />}
       {open === 'settings' && <SettingsPage onClose={close} />}
-      {open === 'squads' && <SquadsPage onClose={close} joinId={joinId} />}
-      {open === 'map' && <MapPage onClose={close} />}
       {open === 'intro' && <IntroPage onClose={close} />}
       </Suspense>
     </div>

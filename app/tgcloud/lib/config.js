@@ -14,15 +14,11 @@ export const ADMINS = [1255314241];
 
 // ---- the game (amounts in EGG, 1 EGG = 1e9 units) ----
 export const EGG = 1000000000n;
-export const REWARD = {
-  post: EGG, // a tap on Hatch under a channel post
-  inline: EGG, // hatching someone else's egg sent in a chat
-  sender: 2n * EGG, // your egg was hatched by someone else
-};
-export const REFERRAL_PERCENT = 25n; // a referrer earns 25% of what the people they invited earn
-export const DAILY_EARN_CAP = 300n * EGG; // per player per UTC day, all sources (the contract allows 1000/day/wallet)
-export const PAIR_DAILY_CAP = 3; // the same sender + hatcher pair earns at most this many times a day (anti-farming)
-export const SENDS_PER_DAY = 10; // eggs one player can have hatched per day (raise it later, once the game is balanced)
+/** The whole supply of the game: 1 billion eggs, ever. The ledger never promises more than this (see ledger.js, `supply` table). */
+export const MAX_SUPPLY = 1_000_000_000n * EGG;
+
+/** The channel where the Egg post lives: forwards of its posts are what the repost bonus counts (empty = any post the bot published). */
+export const POST_FORWARD_MIN_MEMBERS = 5; // a group must have at least this many members for a forward to pay
 
 // ---- the first claim's network fee, paid by the bot (once per account, only for players who earned something)
 export const GAS_AMOUNT = 100000000n; // 0.1 TON: a claim attaches 0.08 and gets most of it back

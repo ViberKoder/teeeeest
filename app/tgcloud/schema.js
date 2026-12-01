@@ -29,6 +29,8 @@ export const users = table('users', {
   // the squad the player belongs to (0 = none) and when they last joined or left one (a day's cooldown between changes)
   squad: integer('squad').notNull().default(0),
   squadAt: integer('squad_at').notNull().default(0),
+  // 1 while Telegram reports Premium for this account (refreshed on every contact; sets the 3-egg rewards)
+  premium: integer('premium').notNull().default(0),
 });
 
 export const hatches = table('hatches', {
@@ -191,7 +193,7 @@ export const adminLog = table('admin_log', {
   ts: integer('ts').notNull(),
 }, (t) => ({ byTime: index('idx_admin_log_ts').on(t.ts) }));
 
-// One row per daily Hatch under a channel post: the score of the weekly channel battles (week = Monday-based index).
+// LEGACY (see below). One row per daily Hatch under a channel post: the score of the weekly channel battles (week = Monday-based index).
 export const chatHits = table('chat_hits', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   week: integer('week').notNull(),
@@ -203,6 +205,7 @@ export const chatHits = table('chat_hits', {
   once: uniqueIndex('uq_hits').on(t.week, t.chatId, t.tgId, t.ts),
 }));
 
+// LEGACY: squads and channel battles were removed with the final rules; the tables stay so no migration drops data.
 // Squads: teams the players create inside the app (Notcoin-style). Weekly score = EGG the members earned while in the squad.
 export const squads = table('squads', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -212,4 +215,38 @@ export const squads = table('squads', {
   // an optional t.me link to the squad's own chat or channel
   link: text('link').notNull().default(''),
   createdAt: integer('created_at').notNull(),
+});
+
+// ---- the final rules (1 billion eggs) ----
+// Who sent an egg to whom and got paid for it: (sender, recipient) is unique, so a person can earn from the same friend only once.
+export const pairs = table('pairs', {
+  sender: integer('sender').notNull(),
+  recipient: integer('recipient').notNull(),
+  ts: integer('ts').notNull(),
+}, (t) => ({
+  once: uniqueIndex('uq_pair').on(t.sender, t.recipient),
+  byRecipient: index('idx_pair_recipient').on(t.recipient),
+}));
+
+// Eggs sent into a channel: as many activations as the channel has subscribers, only new players pay, and the egg bursts after 24 hours.
+export const drops = table('drops', {
+  key: text('key').primaryKey(), // sender:nonce
+  sender: integer('sender').notNull(),
+  chatId: integer('chat_id').notNull().default(0), // 0 until the bot sees the post (it is not an admin there)
+  messageId: integer('message_id').notNull().default(0),
+  inlineMessageId: text('inline_message_id'),
+  total: integer('total').notNull(),
+  left: integer('left').notNull(),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  editedAt: integer('edited_at').notNull().default(0),
+  burst: integer('burst').notNull().default(0),
+}, (t) => ({
+  byExpiry: index('idx_drops_expiry').on(t.burst, t.expiresAt),
+}));
+
+// The hard limit: one row, `issued` only ever grows and never passes `cap` (a single guarded UPDATE, so two taps can not overrun it).
+export const supply = table('supply', {
+  id: integer('id').primaryKey(),
+  issued: integer('issued').notNull().default(0),
 });
