@@ -39,6 +39,7 @@ export const SPEC = {
   tray_start: { label: 'Eggs a new player starts with', unit: 'eggs', min: 0, max: 50, def: '3', integer: true, group: 'Egg drops' },
   egg_unlimited: { label: 'Hatches by players already in Egg are free (1 = yes, 0 = each costs the sender one tray egg)', unit: '', min: 0, max: 1, def: '0', integer: true, group: 'Egg drops', hint: 'Eggs hatched by newcomers never cost a tray egg.' },
   egg_return_after: { label: 'An unhatched egg flies back to the tray after', unit: 'seconds', min: 600, max: 2592000, def: '86400', integer: true, group: 'Egg drops' },
+  hide_names: { label: 'Hide players’ real names and @usernames (1 = show aliases like Player #123456, 0 = show them)', unit: '', min: 0, max: 1, def: '1', integer: true, group: 'Privacy', hint: 'Leaderboards, squads and “who hatched your egg”. The API answers carry the alias too.' },
   beacon_every: { label: 'Public stats beacon, at most every', unit: 'seconds', min: 30, max: 86400, def: '60', integer: true, group: 'Public stats' },
 };
 
@@ -79,6 +80,7 @@ export async function getSettings() {
     gasMinEarned: toUnits(raw.gas_min_earned),
     gasDailyBudget: Number(raw.gas_daily_budget),
     beaconEvery: Number(raw.beacon_every),
+    hideNames: raw.hide_names === '1',
     // egg kinds: supply caps in each kind's units
     kindCap: { golden: toKindUnits(raw.cap_golden, 2), diamond: toKindUnits(raw.cap_diamond, 3), cocoon: toKindUnits(raw.cap_cocoon, 4) },
     tray: { every: Number(raw.tray_every), max: Number(raw.tray_max), start: Number(raw.tray_start), unlimited: raw.egg_unlimited === '1', returnAfter: Number(raw.egg_return_after) },

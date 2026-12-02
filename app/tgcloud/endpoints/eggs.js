@@ -14,7 +14,7 @@ import { ensureUser, kindBalances } from '../lib/ledger.js';
 import { getSettings } from '../lib/settings.js';
 import { needsTray, refill, returnEgg, sweepEggs } from '../lib/tray.js';
 import { wire } from '../lib/wire.js';
-import { rememberProfile } from '../lib/profile.js';
+import { namesHidden, pseudonym, rememberProfile } from '../lib/profile.js';
 
 const fail = (m) => { throw new EndpointError(m, { code: m }); };
 
@@ -25,10 +25,11 @@ async function hatchedBy(me, limit = 10) {
     UNION ALL SELECT ref, ts, amount, kind AS k FROM kind_ledger WHERE tg_id = ${me} AND event = 'sender'
     ORDER BY ts DESC LIMIT ${limit}`);
   const out = [];
+  const hide = await namesHidden();
   for (const r of rows) {
     const who = Number(String(r.ref).split(':').pop());
     const u = await db.get(sql`SELECT username, name, photo FROM users WHERE tg_id = ${who}`);
-    out.push({ who, username: u?.username ?? null, name: u?.name ?? null, photo: u?.photo ?? null, at: Number(r.ts), amount: String(r.amount), kind: KIND_BY_ID[Number(r.k)] ?? 'egg' });
+    out.push({ who, username: hide ? null : u?.username ?? null, name: hide ? pseudonym(who) : u?.name ?? null, photo: u?.photo ?? null, at: Number(r.ts), amount: String(r.amount), kind: KIND_BY_ID[Number(r.k)] ?? 'egg' });
   }
   return out;
 }
