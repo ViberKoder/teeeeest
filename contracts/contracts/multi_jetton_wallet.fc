@@ -1,0 +1,390 @@
+;; =================================================================
+;; Egg Multi-Jetton — Wallet (one per owner, holds all kinds)
+;;
+;; Balances: HashmapE 32 Coins (kind_id -> amount).
+;; Mintless claim: custom_payload
+;;   multi_rolling_claim#f51c6557 voucher:(Maybe ^Voucher) proof:^Cell
+;; Leaf of the airdrop tree (key = owner address, 267 bits):
+;;   start_from:uint48 expired_at:uint48 amounts:(HashmapE 32 Coins)  ;; cumulative per kind
+;; Claim, transfer, burn and convert all happen inside one wallet transaction.
+;; See docs/MULTI_JETTON.md.
+;; =================================================================
+
+#include "imports/stdlib.fc";
+#include "imports/merkle.fc";
+#include "imports/constants.fc";
+#include "imports/multi-constants.fc";
+#include "imports/multi-utils.fc";
+
+(slice, slice, cell, cell, cell, int, int, int) load_data() inline {
+  slice ds = get_data().begin_parse();
+  slice owner = ds~load_msg_addr();
+  slice master = ds~load_msg_addr();
+  cell code = ds~load_ref();
+  cell balances = ds~load_dict();
+  slice rs = ds~load_ref().begin_parse();
+  cell claimed = rs~load_dict();
+  int root = rs~load_uint(256);
+  int epoch = rs~load_uint(32);
+  int signer = rs~load_uint(256);
+  return (owner, master, code, balances, claimed, root, epoch, signer);
+}
+
+() save_data(slice owner, slice master, cell code, cell balances, cell claimed,
+             int root, int epoch, int signer) impure inline {
+  set_data(pack_multi_wallet_data(owner, master, code, balances, claimed, root, epoch, signer));
+}
+
+int dget(cell d, int kind) inline {
+  (slice v, int f) = d.udict_get?(32, kind);
+  return f ? v~load_coins() : 0;
+}
+
+cell dput(cell d, int kind, int amount) inline {
+  if (amount == 0) {
+    (d, _) = d.udict_delete?(32, kind);
+    return d;
+  }
+  d~udict_set_builder(32, kind, begin_cell().store_coins(amount));
+  return d;
+}
+
+;; Verify optional voucher + proof and credit every kind whose cumulative amount grew.
+;; Returns (balances, claimed, root, epoch, deltas); deltas = HashmapE 32 Coins (maybe null).
+(cell, cell, int, int, cell) apply_claim(slice payload, slice owner, cell balances, cell claimed,
+                                         int root, int epoch, int signer) impure {
+  int new_root = root;
+  int new_epoch = epoch;
+  if (payload~load_uint(1)) {
+    slice vs = payload~load_ref().begin_parse();
+    int v_epoch = vs~load_uint(32);
+    int v_root = vs~load_uint(256);
+    slice signature = vs~load_ref().begin_parse().preload_bits(512);
+    throw_unless(error::voucher_stale_epoch(), v_epoch >= epoch);
+    if (v_epoch == epoch) {
+      throw_unless(error::voucher_epoch_root_mismatch(), v_root == root);
+    }
+    int h = cell_hash(begin_cell().store_uint(v_epoch, 32).store_uint(v_root, 256).end_cell());
+    throw_unless(error::voucher_bad_sig(), check_signature(h, signature, signer));
+    new_root = v_root;
+    new_epoch = v_epoch;
+  }
+  cell tree = check_merkle_proof(payload~load_ref(), new_root);
+  (slice leaf, int found) = tree.dict_get?(AIRDROP_KEY_BITS, owner);
+  throw_unless(error::proof_leaf_parse(), found);
+  int start_from = leaf~load_uint(AIRDROP_TIMESTAMP_SIZE);
+  int expired_at = leaf~load_uint(AIRDROP_TIMESTAMP_SIZE);
+  throw_unless(error::proof_not_started(), now() >= start_from);
+  throw_unless(error::proof_expired(), now() <= expired_at);
+  cell amounts = leaf~load_dict();
+
+  cell deltas = null();
+  (int k, slice av, int ok) = amounts.udict_get_min?(32);
+  while (ok) {
+    int cum = av~load_coins();
+    int already = dget(claimed, k);
+    throw_unless(error::proof_stale_amount(), cum >= already);
+    int delta = cum - already;
+    if (delta > 0) {
+      balances = dput(balances, k, dget(balances, k) + delta);
+      claimed = dput(claimed, k, cum);
+      deltas~udict_set_builder(32, k, begin_cell().store_coins(delta));
+    }
+    (k, av, ok) = amounts.udict_get_next?(32, k);
+  }
+  return (balances, claimed, new_root, new_epoch, deltas);
+}
+
+() send_claim_report(slice master, slice owner, cell deltas) impure inline {
+  if (deltas.null?()) { return (); }
+  ;; reserve first: the follow-up message of this tx then uses mode 128 (everything above the reserve)
+  raw_reserve(const::min_tons_for_storage(), 0);
+  send_raw_message(build_message_no_init(master, const::claim_report_ton(), begin_cell()
+    .store_uint(op::multi_claim_report(), 32).store_uint(0, 64)
+    .store_slice(owner).store_dict(deltas).end_cell()), 1);
+}
+
+() send_excesses(slice response, int query_id) impure inline {
+  if (response.preload_uint(2) != 0) {
+    raw_reserve(const::min_tons_for_storage(), 2);
+    send_raw_message(build_message_no_init(response, 0, begin_cell()
+      .store_uint(op::excesses(), 32).store_uint(query_id, 64).end_cell()), 2 + 128);
+  }
+}
+
+() on_transfer(slice sender, int msg_value, int fwd_fee, int my_balance, slice body) impure {
+  int query_id = body~load_uint(64);
+  int kind = body~load_uint(32);
+  int amount = body~load_coins();
+  slice to_owner = body~load_msg_addr();
+  slice response = body~load_msg_addr();
+  cell custom_payload = body~load_maybe_ref();
+  int fwd_ton = body~load_coins();
+  cell fwd_payload = body~load_maybe_ref();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_owner(), equal_slices(sender, owner));
+  throw_unless(error::soulbound(), (kind & const::soulbound_bit()) == 0);
+  throw_unless(error::bad_amount(), amount > 0);
+  int extra = 0;
+  int out_mode = 64;
+  if (~ custom_payload.null?()) {
+    slice cp = custom_payload.begin_parse();
+    throw_unless(error::wrong_op(), cp~load_uint(32) == op::multi_rolling_claim());
+    (balances, claimed, root, epoch, cell deltas) = apply_claim(cp, owner, balances, claimed, root, epoch, signer);
+    send_claim_report(master, owner, deltas);
+    if (~ deltas.null?()) { out_mode = 128; }
+    extra = const::claim_gas_consumption() + const::claim_report_ton();
+  }
+  int fwd_count = fwd_ton > 0 ? 2 : 1;
+  int min_outbound = fwd_ton + fwd_count * fwd_fee
+    + (2 * const::gas_consumption() + const::min_tons_for_storage())
+    + const::min_tons_for_storage() + const::gas_consumption() + extra;
+  throw_unless(error::not_enough_ton(), msg_value >= min_outbound);
+  int bal = dget(balances, kind);
+  throw_unless(error::not_enough_jetton(), bal >= amount);
+  balances = dput(balances, kind, bal - amount);
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+
+  cell state_init = calculate_multi_wallet_state_init(to_owner, master, code, signer);
+  cell out = begin_cell()
+    .store_uint(op::multi_internal_transfer(), 32).store_uint(query_id, 64)
+    .store_uint(kind, 32).store_coins(amount)
+    .store_slice(owner).store_slice(response)
+    .store_coins(fwd_ton).store_maybe_ref(fwd_payload)
+    .end_cell();
+  send_raw_message(build_message_with_init(calculate_jetton_wallet_address(state_init), 0, out, state_init), out_mode);
+}
+
+;; Batch transfer of up to 16 kinds to ONE recipient in one message.
+;; body: query_id items:(HashmapE 32 Coins) to:MsgAddress response:MsgAddress
+;;       custom_payload:(Maybe ^Cell) forward_ton:Coins forward_payload:(Maybe ^Cell)
+() on_transfer_batch(slice sender, int msg_value, int fwd_fee, slice body) impure {
+  int query_id = body~load_uint(64);
+  cell items = body~load_dict();
+  slice to_owner = body~load_msg_addr();
+  slice response = body~load_msg_addr();
+  cell custom_payload = body~load_maybe_ref();
+  int fwd_ton = body~load_coins();
+  cell fwd_payload = body~load_maybe_ref();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_owner(), equal_slices(sender, owner));
+  throw_if(error::bad_amount(), items.null?());
+  int extra = 0;
+  int out_mode = 64;
+  if (~ custom_payload.null?()) {
+    slice cp = custom_payload.begin_parse();
+    throw_unless(error::wrong_op(), cp~load_uint(32) == op::multi_rolling_claim());
+    (balances, claimed, root, epoch, cell deltas) = apply_claim(cp, owner, balances, claimed, root, epoch, signer);
+    send_claim_report(master, owner, deltas);
+    if (~ deltas.null?()) { out_mode = 128; }
+    extra = const::claim_gas_consumption() + const::claim_report_ton();
+  }
+  int n = 0;
+  (int k, slice iv, int ok) = items.udict_get_min?(32);
+  while (ok) {
+    int amount = iv~load_coins();
+    int bal = dget(balances, k);
+    throw_unless(error::soulbound(), (k & const::soulbound_bit()) == 0);
+    throw_unless(error::bad_amount(), amount > 0);
+    throw_unless(error::not_enough_jetton(), bal >= amount);
+    balances = dput(balances, k, bal - amount);
+    n += 1;
+    (k, iv, ok) = items.udict_get_next?(32, k);
+  }
+  throw_if(error::bad_amount(), n > const::max_batch_items());
+  int fwd_count = fwd_ton > 0 ? 2 : 1;
+  int min_outbound = fwd_ton + fwd_count * fwd_fee + n * const::per_item_ton()
+    + (2 * const::gas_consumption() + const::min_tons_for_storage())
+    + const::min_tons_for_storage() + const::gas_consumption() + extra;
+  throw_unless(error::not_enough_ton(), msg_value >= min_outbound);
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+  cell state_init = calculate_multi_wallet_state_init(to_owner, master, code, signer);
+  cell out = begin_cell()
+    .store_uint(op::multi_internal_batch(), 32).store_uint(query_id, 64)
+    .store_dict(items).store_slice(owner).store_slice(response)
+    .store_coins(fwd_ton).store_maybe_ref(fwd_payload)
+    .end_cell();
+  send_raw_message(build_message_with_init(calculate_jetton_wallet_address(state_init), 0, out, state_init), out_mode);
+}
+
+() on_internal_batch(slice sender, slice body) impure {
+  int query_id = body~load_uint(64);
+  cell items = body~load_dict();
+  slice from = body~load_msg_addr();
+  slice response = body~load_msg_addr();
+  int fwd_ton = body~load_coins();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_valid_wallet(),
+    equal_slices(calculate_multi_wallet_address(from, master, code, signer), sender));
+  (int k, slice iv, int ok) = items.udict_get_min?(32);
+  while (ok) {
+    balances = dput(balances, k, dget(balances, k) + iv~load_coins());
+    (k, iv, ok) = items.udict_get_next?(32, k);
+  }
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+  if (fwd_ton > 0) {
+    cell payload = body~load_maybe_ref();
+    send_raw_message(build_message_no_init(owner, fwd_ton, begin_cell()
+      .store_uint(op::multi_batch_notification(), 32).store_uint(query_id, 64)
+      .store_dict(items).store_slice(from)
+      .store_maybe_ref(payload).end_cell()), 1);
+  }
+  send_excesses(response, query_id);
+}
+
+() on_internal_transfer(slice sender, slice body) impure {
+  int query_id = body~load_uint(64);
+  int kind = body~load_uint(32);
+  int amount = body~load_coins();
+  slice from = body~load_msg_addr();
+  slice response = body~load_msg_addr();
+  int fwd_ton = body~load_coins();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_valid_wallet(),
+    equal_slices(master, sender) | equal_slices(calculate_multi_wallet_address(from, master, code, signer), sender));
+  balances = dput(balances, kind, dget(balances, kind) + amount);
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+  if (fwd_ton > 0) {
+    cell payload = body~load_maybe_ref();
+    send_raw_message(build_message_no_init(owner, fwd_ton, begin_cell()
+      .store_uint(op::multi_transfer_notification(), 32).store_uint(query_id, 64)
+      .store_uint(kind, 32).store_coins(amount).store_slice(from)
+      .store_maybe_ref(payload).end_cell()), 1);
+  }
+  send_excesses(response, query_id);
+}
+
+() on_burn(slice sender, slice body) impure {
+  int query_id = body~load_uint(64);
+  int kind = body~load_uint(32);
+  int amount = body~load_coins();
+  slice response = body~load_msg_addr();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_owner(), equal_slices(sender, owner));
+  int bal = dget(balances, kind);
+  throw_unless(error::not_enough_jetton(), (amount > 0) & (bal >= amount));
+  save_data(owner, master, code, dput(balances, kind, bal - amount), claimed, root, epoch, signer);
+  send_raw_message(build_message_no_init(master, 0, begin_cell()
+    .store_uint(op::multi_burn_notification(), 32).store_uint(query_id, 64)
+    .store_uint(kind, 32).store_coins(amount).store_slice(owner).store_slice(response)
+    .end_cell()), 64);
+}
+
+;; Standalone claim body: query_id voucher:(Maybe ^Voucher) proof:^Cell response:MsgAddress
+() on_claim(slice sender, int msg_value, slice body) impure {
+  int query_id = body~load_uint(64);
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_owner(), equal_slices(sender, owner));
+  throw_unless(error::not_enough_ton(),
+    msg_value >= const::claim_gas_consumption() + const::claim_report_ton());
+  (balances, claimed, root, epoch, cell deltas) = apply_claim(body, owner, balances, claimed, root, epoch, signer);
+  slice response = body~load_msg_addr();
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+  send_claim_report(master, owner, deltas);
+  send_excesses(response, query_id);
+}
+
+;; body: query_id recipe_id:uint32 times:uint32 response:MsgAddress custom_payload:(Maybe ^Cell)
+() on_convert(slice sender, int msg_value, slice body) impure {
+  int query_id = body~load_uint(64);
+  int recipe_id = body~load_uint(32);
+  int times = body~load_uint(32);
+  slice response = body~load_msg_addr();
+  cell custom_payload = body~load_maybe_ref();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_owner(), equal_slices(sender, owner));
+  int need = const::convert_ton();
+  int out_mode = 64;
+  if (~ custom_payload.null?()) {
+    slice cp = custom_payload.begin_parse();
+    throw_unless(error::wrong_op(), cp~load_uint(32) == op::multi_rolling_claim());
+    (balances, claimed, root, epoch, cell deltas) = apply_claim(cp, owner, balances, claimed, root, epoch, signer);
+    save_data(owner, master, code, balances, claimed, root, epoch, signer);
+    send_claim_report(master, owner, deltas);
+    if (~ deltas.null?()) { out_mode = 128; }
+    need += const::claim_gas_consumption() + const::claim_report_ton();
+  }
+  throw_unless(error::not_enough_ton(), msg_value >= need);
+  send_raw_message(build_message_no_init(master, 0, begin_cell()
+    .store_uint(op::multi_convert_request(), 32).store_uint(query_id, 64)
+    .store_uint(recipe_id, 32).store_uint(times, 32)
+    .store_slice(owner).store_slice(response).end_cell()), out_mode);
+}
+
+() on_convert_apply(slice sender, slice body) impure {
+  int query_id = body~load_uint(64);
+  int in_kind = body~load_uint(32);
+  int in_amount = body~load_coins();
+  int out_kind = body~load_uint(32);
+  int out_amount = body~load_coins();
+  slice response = body~load_msg_addr();
+  (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+  throw_unless(error::not_valid_wallet(), equal_slices(sender, master));
+  int bal = dget(balances, in_kind);
+  if (bal < in_amount) {
+    ;; inputs were spent after the request was sent: ask master to undo its accounting
+    send_raw_message(build_message_no_init(master, 0, begin_cell()
+      .store_uint(op::multi_convert_revert(), 32).store_uint(query_id, 64)
+      .store_uint(in_kind, 32).store_coins(in_amount)
+      .store_uint(out_kind, 32).store_coins(out_amount)
+      .store_slice(owner).end_cell()), 64);
+    return ();
+  }
+  balances = dput(balances, in_kind, bal - in_amount);
+  balances = dput(balances, out_kind, dget(balances, out_kind) + out_amount);
+  save_data(owner, master, code, balances, claimed, root, epoch, signer);
+  send_excesses(response, query_id);
+}
+
+() on_bounce(slice body) impure {
+  body~skip_bits(32);
+  int op = body~load_uint(32);
+  body~load_uint(64);
+  if (op == op::multi_internal_transfer()) {
+    int kind = body~load_uint(32);
+    int amount = body~load_coins();
+    (slice owner, slice master, cell code, cell balances, cell claimed, int root, int epoch, int signer) = load_data();
+    save_data(owner, master, code, dput(balances, kind, dget(balances, kind) + amount), claimed, root, epoch, signer);
+  }
+}
+
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice in_msg_body) impure {
+  slice cs = in_msg_full.begin_parse();
+  int flags = cs~load_uint(4);
+  if (flags & 1) {
+    on_bounce(in_msg_body);
+    return ();
+  }
+  if (in_msg_body.slice_empty?()) { return (); }
+  slice sender = cs~load_msg_addr();
+  cs~load_msg_addr(); cs~load_coins(); cs~load_uint(1); cs~load_coins();
+  int fwd_fee = cs~load_coins();
+  int op = in_msg_body~load_uint(32);
+  if (op == op::multi_transfer())          { return on_transfer(sender, msg_value, fwd_fee, my_balance, in_msg_body); }
+  if (op == op::multi_internal_transfer()) { return on_internal_transfer(sender, in_msg_body); }
+  if (op == op::multi_transfer_batch())    { return on_transfer_batch(sender, msg_value, fwd_fee, in_msg_body); }
+  if (op == op::multi_internal_batch())    { return on_internal_batch(sender, in_msg_body); }
+  if (op == op::multi_burn())              { return on_burn(sender, in_msg_body); }
+  if (op == op::multi_claim())             { return on_claim(sender, msg_value, in_msg_body); }
+  if (op == op::multi_convert())           { return on_convert(sender, msg_value, in_msg_body); }
+  if (op == op::multi_convert_apply())     { return on_convert_apply(sender, in_msg_body); }
+  throw(error::unknown_op());
+}
+
+;; ------------- Get methods -------------
+(slice, slice, cell) get_wallet_data() method_id {
+  (slice owner, slice master, _, cell balances, _, _, _, _) = load_data();
+  return (owner, master, balances);
+}
+int get_kind_balance(int kind) method_id {
+  (_, _, _, cell balances, _, _, _, _) = load_data();
+  return dget(balances, kind);
+}
+int get_claimed(int kind) method_id {
+  (_, _, _, _, cell claimed, _, _, _) = load_data();
+  return dget(claimed, kind);
+}
+(int, int) get_claim_state() method_id {
+  (_, _, _, _, _, int root, int epoch, _) = load_data();
+  return (root, epoch);
+}
