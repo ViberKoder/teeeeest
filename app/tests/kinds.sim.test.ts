@@ -67,6 +67,7 @@ describe('drops', () => {
   });
   it('starting eggs, one more per period, the timer waits while the tray is full; the tray holds plain eggs only', async () => {
     await setSetting('tray_start', '3', T0);
+    await setSetting('tray_every', '10800', T0);
     await credit({ tgId: 1, amount: 0n, kind: 'x', ref: 'x', now: T0 }); // creates the user
     await saveKinds(DEFAULT_KINDS.map((x: any) => ({ ...x, weight: x.id === 2 ? 1 : 0 })), T0); // hatches would roll golden
     let r = await refill(1, T0, await S());

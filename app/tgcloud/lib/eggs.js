@@ -109,7 +109,7 @@ export async function hatchEgg(q, egg, now, S, clickerNew) {
     await refill(egg.sender, now, S);
     if (!(await take(egg.sender, 'egg'))) {
       await unhatch();
-      return answer(q, 'The sender is out of eggs for players already in Egg. Their tray refills every few hours — or ask a friend who is new here!', true);
+      return answer(q, 'The sender is out of eggs for players already in Egg. Their tray refills shortly — or ask a friend who is new here!', true);
     }
   }
   const undo = async () => { await unhatch(); await unpair(); if (spends) await give(egg.sender, 'egg'); };

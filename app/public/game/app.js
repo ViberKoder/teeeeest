@@ -1170,7 +1170,7 @@ async function loadEggs() {
     LV.seenHatch = newest ? newest.at : (LV.seenHatch || 0);
     const rare = (st.dropped || []).filter(k => k !== 'egg');
     if (rare.length) toast(`Lucky! ${rare.length > 1 ? rare.length + ' rare eggs' : 'A ' + lname(rare[0])} landed in your tray`, rare[0]);
-    else if ((st.dropped || []).length) toast('A new egg landed in your tray');
+    // plain eggs refill quietly (every few seconds at the current setting)
   } catch (e) { void e; }
 }
 async function liveHatched(h) {

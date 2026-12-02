@@ -34,7 +34,7 @@ export const SPEC = {
   cap_diamond: { label: 'Diamond egg: total supply cap', unit: 'DIAMOND', min: 0, max: 1000000000, def: '1000000', group: 'Egg kinds', hint: 'Keep equal to maxSupply of kind 3 in the SFT minter.' },
   cap_cocoon: { label: 'Cocoon egg: total supply cap', unit: 'COCOON', min: 0, max: 1000000000, def: '1000000', integer: true, group: 'Egg kinds', hint: 'Keep equal to maxSupply of kind 4 in the SFT minter.' },
   // ---- the tray: eggs drop in on a timer, the kind is random ----
-  tray_every: { label: 'A new egg drops every', unit: 'seconds', min: 60, max: 604800, def: '10800', integer: true, group: 'Egg drops' },
+  tray_every: { label: 'A new egg drops every', unit: 'seconds', min: 10, max: 604800, def: '10', integer: true, group: 'Egg drops' },
   tray_max: { label: 'Tray slots', unit: 'eggs', min: 1, max: 50, def: '5', integer: true, group: 'Egg drops', hint: 'While the tray is full the timer waits.' },
   tray_start: { label: 'Eggs a new player starts with', unit: 'eggs', min: 0, max: 50, def: '3', integer: true, group: 'Egg drops' },
   egg_unlimited: { label: 'Hatches by players already in Egg are free (1 = yes, 0 = each costs the sender one tray egg)', unit: '', min: 0, max: 1, def: '0', integer: true, group: 'Egg drops', hint: 'Eggs hatched by newcomers never cost a tray egg.' },
