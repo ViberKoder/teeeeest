@@ -12,7 +12,7 @@ import inline from '../tgcloud/handlers/inline_query.js';
 import chosen from '../tgcloud/handlers/chosen_inline_result.js';
 // @ts-expect-error plain JS
 import message from '../tgcloud/handlers/message.js';
-void message;
+void message; void chosen;
 // @ts-expect-error plain JS
 import eggsRaw from '../tgcloud/endpoints/eggs.js';
 import { boundary } from './boundary';
@@ -65,122 +65,84 @@ describe('drops', () => {
     expect(rollGameKind(k([0, 0, 5, 0]), 0.99)).toBe('diamond');
     expect(rollGameKind(k([0, 50, 50, 0], [2]), 0.01)).toBe('diamond');
   });
-  it('starting eggs, one more per period, the timer waits while the tray is full', async () => {
+  it('starting eggs, one more per period, the timer waits while the tray is full; the tray holds plain eggs only', async () => {
     await setSetting('tray_start', '3', T0);
     await credit({ tgId: 1, amount: 0n, kind: 'x', ref: 'x', now: T0 }); // creates the user
-    await saveKinds(DEFAULT_KINDS.map((x: any) => ({ ...x, weight: x.id === 2 ? 1 : 0 })), T0); // every roll: golden
-    const gold = () => 0.5;
-    let r = await refill(1, T0, await S(), gold);
-    expect(r.tray.golden).toBe(3);
+    await saveKinds(DEFAULT_KINDS.map((x: any) => ({ ...x, weight: x.id === 2 ? 1 : 0 })), T0); // hatches would roll golden
+    let r = await refill(1, T0, await S());
+    expect(r.tray).toEqual({ egg: 3, golden: 0, diamond: 0, cocoon: 0 });
     expect(r.next).toBe(10800);
-    r = await refill(1, T0 + 10800 * 10, await S(), gold); // 10 periods, room for 2
-    expect(r.tray.golden).toBe(5);
+    r = await refill(1, T0 + 10800 * 10, await S()); // 10 periods, room for 2
+    expect(r.tray.egg).toBe(5);
     expect(r.next).toBeNull();
-    // a plain egg drop is not stored while plain eggs are unlimited
-    await setSetting('egg_unlimited', '1', T0);
-    await saveKinds(DEFAULT_KINDS, T0);
-    await credit({ tgId: 2, amount: 0n, kind: 'x', ref: 'y', now: T0 });
-    r = await refill(2, T0, await S(), () => 0.01);
-    expect(r.tray).toEqual({ egg: 0, golden: 0, diamond: 0, cocoon: 0 });
-    expect(r.dropped).toEqual(['egg', 'egg', 'egg']);
   });
 });
 
-describe('golden egg in a chat', () => {
-  it('shows only kinds the player holds; hatching pays the golden token to both, not EGG; the tray loses one', async () => {
-    const A = user(10), B = user(11);
-    await setSetting('tray_start', '0', T0);
-    let res = await inlineResults(A);
+const only = (id: number, extra: any = {}) => saveKinds(DEFAULT_KINDS.map((x: any) => ({ ...x, weight: x.id === id ? 1 : 0, ...(x.id === id ? extra : {}) })), T0);
+
+describe('a plain egg that hatches into a kind', () => {
+  it('goes out as a plain 🥚, the kind is rolled at Hatch: a golden one pays the golden token to both, not EGG', async () => {
+    await only(2, { customEmojiId: '5368324170671202286' });
+    const res = await inlineResults(user(10));
     expect(res.map((r: any) => r.title)).toEqual(['🥚 Send an egg']);
-    await give(10, 'golden', 2);
-    res = await inlineResults(A);
-    expect(res.map((r: any) => r.title)).toEqual(['🥚 Send an egg', '🌟 Send a golden egg']);
-    res = await inlineResults(A, 'golden');
-    expect(res).toHaveLength(1);
-    expect(res[0].input_message_content.message_text).toBe('🌟');
-    const ans = await tap(B, dataOf(res[0]), { inline_message_id: 'g1' });
-    expect(ans.text).toContain('+1 Golden egg');
+    expect(res[0].input_message_content.message_text).toBe('🥚');
+    expect(res[0].input_message_content.entities).toBeUndefined();
+    const ans = await tap(user(11), dataOf(res[0]), { inline_message_id: 'g1' });
+    expect(ans.text).toContain('Golden egg');
+    expect(ans.text).toContain('+1 Golden egg token');
     const bA = await kindBalances(10), bB = await kindBalances(11);
     expect(bA[2]).toBe(String(E));
     expect(bB[2]).toBe(String(E));
     expect(bA[1]).toBe('0');
-    expect((await trayOf(10)).golden).toBe(1);
+    // the message turns into the golden egg's animated emoji
     const edit = calls.find((c) => c.method === 'editMessageText')!.args;
-    expect(edit.text).toBe('🐣');
+    expect(edit.text).toBe('🌟');
+    expect(edit.entities).toEqual([{ type: 'custom_emoji', offset: 0, length: '🌟'.length, custom_emoji_id: '5368324170671202286' }]);
+    expect((await tap(user(12), dataOf(res[0]), { inline_message_id: 'g1' })).text).toContain('already hatched');
   });
-  it('a rare egg from an empty tray pays nothing, and the same golden egg can not be hatched twice', async () => {
-    await give(20, 'golden', 1);
-    const [, g] = await inlineResults(user(20));
-    const g2 = (await inlineResults(user(20), 'golden'))[0];
-    await tap(user(21), dataOf(g), { inline_message_id: 'a' });
-    const r = await tap(user(22), dataOf(g2), { inline_message_id: 'b' }); // the tray is empty now
-    expect(r.text).toContain('no golden eggs left');
-    expect((await kindBalances(22))[2]).toBe('0');
-    const again = await tap(user(23), dataOf(g), { inline_message_id: 'a' });
-    expect(again.text).toContain('already hatched');
-  });
-  it('a chosen inline result takes the egg out of the tray at once', async () => {
-    await give(30, 'diamond', 1);
-    const res = await inlineResults(user(30), 'diamond');
-    await chosen({ result_id: res[0].id, from: user(30), query: 'diamond', inline_message_id: 'd1' });
-    expect((await trayOf(30)).diamond).toBe(0);
-    const r = await tap(user(31), dataOf(res[0]), { inline_message_id: 'd1' });
-    expect(r.text).toContain('+1 Diamond egg');
-  });
-  it('the configured animated emoji goes out as a custom_emoji entity', async () => {
-    await saveKinds(DEFAULT_KINDS.map((x: any) => (x.id === 2 ? { ...x, customEmojiId: '5368324170671202286' } : x)), T0);
-    await give(40, 'golden', 1);
-    const [g] = await inlineResults(user(40), 'golden');
-    expect(g.input_message_content.entities).toEqual([{ type: 'custom_emoji', offset: 0, length: '🌟'.length, custom_emoji_id: '5368324170671202286' }]);
-    await tap(user(41), dataOf(g), { inline_message_id: 'x' });
-    const edit = calls.find((c) => c.method === 'editMessageText')!.args;
-    expect(edit.text).toBe('🐣');
+  it('a newcomer costs the sender nothing; a player already in Egg can hatch too, for one tray egg', async () => {
+    await only(1);
+    await credit({ tgId: 21, amount: 0n, kind: 'x', ref: 'old21', now: T0 }); // 21 and 22 are already in Egg
+    await credit({ tgId: 22, amount: 0n, kind: 'x', ref: 'old22', now: T0 });
+    // an empty tray: newcomers still hatch
+    let [e] = await inlineResults(user(20));
+    expect((await tap(user(30), dataOf(e), { inline_message_id: 'n' })).text).toContain('+1 EGG');
+    [e] = await inlineResults(user(20));
+    expect((await tap(user(21), dataOf(e), { inline_message_id: 'o1' })).text).toContain('out of eggs');
+    expect((await kindBalances(21))[1]).toBe('0');
+    // one tray egg: one existing player hatches, the next one finds the tray empty
+    await give(20, 'egg', 1);
+    expect((await tap(user(21), dataOf(e), { inline_message_id: 'o1' })).text).toContain('+1 EGG'); // the same egg, now hatchable
+    expect((await trayOf(20)).egg).toBe(0);
+    [e] = await inlineResults(user(20));
+    expect((await tap(user(22), dataOf(e), { inline_message_id: 'o2' })).text).toContain('out of eggs');
+    // with the panel switch on, existing players hatch for free
+    await setSetting('egg_unlimited', '1', T0);
+    expect((await tap(user(22), dataOf(e), { inline_message_id: 'o2' })).text).toContain('+1 EGG');
   });
   it('the kind cap holds like the 1 billion does', async () => {
+    await only(4);
     await setSetting('cap_cocoon', '1', T0);
-    await give(50, 'cocoon', 2);
-    const [c1] = await inlineResults(user(50), 'cocoon');
+    const [c1] = await inlineResults(user(50));
     expect((await tap(user(51), dataOf(c1), { inline_message_id: 'c1' })).text).toContain('+1 Cocoon egg'); // tapper got the last one
-    const [c2] = await inlineResults(user(50), 'cocoon');
+    const [c2] = await inlineResults(user(50));
     expect((await tap(user(52), dataOf(c2), { inline_message_id: 'c2' })).text).toMatch(/cocoon eggs are out/i);
   });
 });
 
 describe('sending from the app (shareMessage)', () => {
-  it('prepares a real message, takes the egg, gives it back on cancel, and an unhatched egg flies back after a day', async () => {
-    await give(60, 'golden', 2);
-    const p = await eggsEp({ action: 'prepare', kind: 'golden' }, ctx(60));
-    const saved = calls.find((c) => c.method === 'savePreparedInlineMessage')!.args;
-    expect(saved.user_id).toBe(60);
-    expect(saved.result.input_message_content.message_text).toBe('🌟');
-    expect(p.id).toMatch(/^prep/);
-    expect((await trayOf(60)).golden).toBe(1);
-    // cancelled share
-    expect((await eggsEp({ action: 'cancel', key: p.key }, ctx(60))).returned).toBe(true);
-    expect((await trayOf(60)).golden).toBe(2);
-    const data = saved.result.reply_markup.inline_keyboard[0][0].callback_data;
-    expect((await tap(user(61), data, { inline_message_id: 'q' })).text).toContain('flew back');
-    // a sent egg that nobody hatched
-    await eggsEp({ action: 'prepare', kind: 'golden' }, ctx(60));
-    let st = await eggsEp({ action: 'state' }, ctx(60));
-    expect(st.pending).toHaveLength(1);
-    expect(st.tray.golden).toBe(1);
-    clock += 86400 + 1;
-    st = await eggsEp({ action: 'state' }, ctx(60));
-    expect(st.pending).toHaveLength(0);
-    expect(st.tray.golden).toBeGreaterThanOrEqual(2);
-  });
-  it('an empty tray can not prepare a rare egg; state lists who hatched', async () => {
+  it('prepares a plain 🥚 without taking anything; state lists who hatched and what', async () => {
+    await only(3);
     await credit({ tgId: 70, amount: 0n, kind: 'x', ref: 'z', now: T0 });
-    await eggsEp({ action: 'state' }, ctx(70)); // starting eggs dropped
-    await db.run({ queryChunks: [] } as any).catch(() => null);
-    await expect(eggsEp({ action: 'prepare', kind: 'diamond' }, ctx(71))).rejects.toThrow(/tray-empty|prepare/);
-    const p = await eggsEp({ action: 'prepare', kind: 'egg' }, ctx(70));
-    const data = calls.filter((c) => c.method === 'savePreparedInlineMessage').pop()!.args.result.reply_markup.inline_keyboard[0][0].callback_data;
+    const p = await eggsEp({ action: 'prepare', kind: 'diamond' }, ctx(70));
+    const saved = calls.find((c) => c.method === 'savePreparedInlineMessage')!.args;
+    expect(saved.user_id).toBe(70);
+    expect(saved.result.input_message_content.message_text).toBe('🥚');
+    expect(p.id).toMatch(/^prep/);
+    expect(p.reserved).toBe(false);
+    const data = saved.result.reply_markup.inline_keyboard[0][0].callback_data;
     await tap(user(72), data, { inline_message_id: 'z' });
     const st = await eggsEp({ action: 'state' }, ctx(70));
-    expect(st.hatched[0]).toMatchObject({ who: 72, kind: 'egg', amount: String(E) });
-    void p;
+    expect(st.hatched[0]).toMatchObject({ who: 72, kind: 'diamond', amount: String(E) });
   });
 });
-

@@ -207,7 +207,7 @@ function fmtT(s) { const h = s / 3600 | 0, m = (s % 3600) / 60 | 0, ss = s % 60;
 function renderTray(popIdx = -1) {
   S.sel = Math.min(S.sel, Math.max(0, S.eggs - 1)); const cur = S.tray[S.sel];
   $('#tray').innerHTML = `<div class="slots">${Array.from({ length: S.maxEggs }, (_, i) => `<div class="slot ${i < S.eggs ? '' : 'empty'} ${i === popIdx ? 'pop' : ''} ${i === S.sel && i < S.eggs ? 'sel' : ''}" ${i < S.eggs ? `data-slot="${i}"` : ''}>${eggImg(32, false, S.tray[i] || 'egg')}</div>`).join('')}</div>
-    <div class="tl"><b>${cur ? TYPES[cur].n : 'Tray is empty'}</b>${LIVE && S.unlimited && cur === 'egg' ? 'always in your tray · ' : ''}${S.eggs} of ${S.maxEggs} · ${S.eggs >= S.maxEggs || S.nextEgg == null ? 'tray is full' : `next in <span class="num" id="nextT">${fmtT(S.nextEgg)}</span>`}</div>`;
+    <div class="tl"><b>${LIVE ? (S.unlimited ? 'Eggs are free to send' : S.eggs ? `${S.eggs} for friends already in Egg` : 'Free for new friends only') : cur ? TYPES[cur].n : 'Tray is empty'}</b>${LIVE ? 'new friends never use them · ' : ''}${S.eggs} of ${S.maxEggs} · ${S.eggs >= S.maxEggs || S.nextEgg == null ? 'tray is full' : `next in <span class="num" id="nextT">${fmtT(S.nextEgg)}</span>`}</div>`;
   if (cur && EGG && EGG.skin !== cur && !hatching) EGG.setSkin(cur);
   screen.dataset.skin = cur || 'egg';
 }
@@ -281,21 +281,21 @@ $('#chatGrid').addEventListener('click', e => {
   chosen = $('#chatGrid .c.sel') ? c.dataset.chat : null;
   const b = $('#openChat'); b.disabled = !chosen; b.innerHTML = chosen ? `Send to ${P[chosen].f}` : 'Choose a chat';
 });
-async function sendLive(k) {
-  if (!k) { toast('No eggs in your tray — a new one arrives soon'); return; }
+async function sendLive() {
+  // always a plain 🥚: free for friends new to Egg; a friend already in Egg spends one tray egg when they hatch it
+  const k = 'egg';
   if (LV.sending) return; LV.sending = true;
   try {
     const r = await EL.send(k);
     if (r.sent) {
       hap.ok();
-      if (!(k === 'egg' && S.unlimited)) { const i = S.tray.indexOf(k); if (i >= 0) S.tray.splice(i, 1); renderTray(); }
-      toast(k === 'egg' ? 'Egg sent — it hatches when a friend taps it' : `${TYPES[k].n} sent`, k);
+      toast('Egg sent — what hatches is a surprise: egg, golden, diamond or Cocoon', k);
     }
   } catch (e) {
-    toast(e.code === 'tray-empty' ? `No ${lname(k)}s in your tray` : 'Could not send the egg, try again');
+    toast('Could not send the egg, try again');
   } finally { LV.sending = false; loadEggs(); }
 }
-function openSend() { if (LIVE) { hap.tap(); return sendLive(S.tray[S.sel]); } if (S.eggs <= 0) { toast('No eggs in your tray — a new one arrives soon'); return; } chosen = null; renderChatGrid(); $('#openChat').disabled = true; $('#openChat').textContent = 'Choose a chat'; openSheet('sendSheet'); }
+function openSend() { if (LIVE) { hap.tap(); return sendLive(); } if (S.eggs <= 0) { toast('No eggs in your tray — a new one arrives soon'); return; } chosen = null; renderChatGrid(); $('#openChat').disabled = true; $('#openChat').textContent = 'Choose a chat'; openSheet('sendSheet'); }
 $('#bSend').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#fab').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#inlineHint').addEventListener('click', () => { hap.tap(); openSend(); });

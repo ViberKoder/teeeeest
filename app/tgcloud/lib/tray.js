@@ -38,7 +38,9 @@ export const needsTray = (kind, S) => !(kind === 'egg' && S.tray.unlimited);
 /** `rnd` (tests) returns numbers in [0, 1); by default the drops use the platform's CSPRNG. */
 export async function refill(tgId, now, S, rnd) {
   const kinds = await getKinds();
-  const roll = () => rollGameKind(kinds, rnd ? rnd() : undefined);
+  // the tray holds plain eggs only: an egg's kind is rolled when a friend hatches it (lib/eggs.js)
+  void kinds; void rnd; void rollGameKind;
+  const roll = () => 'egg';
   const u = await db.select({ trayAt: users.trayAt }).from(users).where(eq(users.tgId, tgId)).get();
   if (!u) return { tray: await trayOf(tgId), next: null, dropped: [] };
   const every = S.tray.every;

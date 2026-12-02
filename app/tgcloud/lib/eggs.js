@@ -13,10 +13,10 @@ import { eggs, pairs, users } from '../schema.js';
 import { BOT_USERNAME } from './config.js';
 import { credit, creditKind, fmtEgg, fmtKind, toKindUnits } from './ledger.js';
 import { mac } from './mac.js';
-import { eggMessage, getKinds, KIND_BY_ID, KIND_ID, KIND_META, kindRow } from './kinds.js';
-import { friendReward } from './rules.js';
+import { eggMessage, getKinds, KIND_BY_ID, KIND_ID, KIND_META, kindRow, rollGameKind } from './kinds.js';
+import { hatchRule } from './rules.js';
 import { answer, quietly } from './telegram.js';
-import { give, needsTray, returnEgg, take } from './tray.js';
+import { give, refill, take } from './tray.js';
 
 const nonce = () => Math.floor(Math.random() * 36 ** 6).toString(36).padStart(6, '0');
 
@@ -40,8 +40,10 @@ export const eggKeyboard = (data, kind = 'egg') => ({ inline_keyboard: [[{ text:
 
 /** The inline result / prepared message of an egg: one big (animated, if configured) emoji with the Hatch button. */
 export async function eggResult(sender, kind, S, id) {
+  void kind; // every egg goes out plain: its kind is rolled when it hatches
+  kind = 'egg';
   const data = await newEggData(sender, kind);
-  const m = eggMessage(kind, await getKinds());
+  const m = { text: '🥚' };
   return {
     data,
     result: {
@@ -52,15 +54,8 @@ export async function eggResult(sender, kind, S, id) {
   };
 }
 
-/** Takes the egg out of the sender's tray and records it as sent (the app's share, or a chosen inline result). */
-export async function reserveEgg(egg, now, S, inlineMessageId = null) {
-  void inlineMessageId;
-  const existing = await db.select().from(eggs).where(eq(eggs.key, egg.key)).get();
-  if (existing) return existing.reserved === 1 || !needsTray(egg.kind, S);
-  const need = needsTray(egg.kind, S);
-  if (need && !(await take(egg.sender, egg.kind))) return false;
-  const put = await db.insert(eggs).values({ key: egg.key, sender: egg.sender, max: 1, kind: KIND_ID[egg.kind], reserved: need ? 1 : 0, createdAt: now }).onConflictDoNothing().returning().run();
-  if (!put.length && need) await give(egg.sender, egg.kind);
+/** Sending takes nothing any more: an egg costs the sender one tray egg only when a player already in Egg hatches it. */
+export async function reserveEgg() {
   return true;
 }
 export const afterHatchKeyboard = () => ({
@@ -73,54 +68,51 @@ export const afterHatchKeyboard = () => ({
 const failText = (r) => (r === 'banned' ? 'Your account can not earn right now.' : r === 'supply' ? 'All 1 000 000 000 eggs are out. The game is over 🥚' : 'Already paid.');
 
 /**
- * A tap on an egg's Hatch button.
+ * A tap on an egg's Hatch button. The egg was sent as a plain 🥚: its kind (egg, golden, diamond, Cocoon) is rolled HERE, once, by
+ * the weights in Admin → Eggs. A newcomer hatches for free; a player already in Egg hatches for one egg of the sender's tray.
  * @param clickerNew true when this very tap created the tapper's account (they were never in Egg before)
  */
 export async function hatchEgg(q, egg, now, S, clickerNew) {
   const clicker = q.from.id;
   if (clicker === egg.sender) return answer(q, 'You can’t hatch your own egg — send it to someone!', true);
 
+  const row = await db.select().from(eggs).where(eq(eggs.key, egg.key)).get();
+  if (row?.hatched) return answer(q, 'This egg has already hatched 🐣');
+  if (row?.returned) return answer(q, 'This egg flew back to its sender 🪺', true);
+
   const senderRow = await db.select().from(users).where(eq(users.tgId, egg.sender)).get();
   // a reply egg: the tapper once sent the sender an egg that paid, and now the sender answers
   const reverse = await db.select().from(pairs).where(and(eq(pairs.sender, clicker), eq(pairs.recipient, egg.sender))).get();
-  const kind = egg.kind ?? 'egg';
   const kinds = await getKinds();
+  // the kind: rolled at the first tap and kept with the egg (an old egg sent with a kind keeps it)
+  const kind = row ? (KIND_BY_ID[row.kind] ?? 'egg') : (egg.kind && egg.kind !== 'egg' ? egg.kind : rollGameKind(kinds));
   const [friend, premium] = kind === 'egg' ? [S.reward.friend, S.reward.premium] : rareReward(kinds, kind);
-  const rule = friendReward({
+  const rule = hatchRule({
     clickerNew, isReply: Boolean(reverse), clickerPremium: Boolean(q.from.is_premium), senderPremium: Boolean(senderRow?.premium),
     friend, premium,
   });
-  if (!rule) return answer(q, 'You are already in Egg — an egg pays only a friend who is new here. Send one to someone who has never hatched!', true);
+  const spends = rule.spends && !S.tray.unlimited;
 
-  // a rare egg that was never taken out of the sender's tray is taken now; an egg that flew back (or was cancelled) is gone
-  const row = await db.select().from(eggs).where(eq(eggs.key, egg.key)).get();
-  if (row?.returned) return answer(q, 'This egg flew back to its sender 🪺', true);
-  if (row?.reserved && !row.hatched && now - row.createdAt > S.tray.returnAfter) {
-    await returnEgg(row);
-    return answer(q, 'This egg waited too long and flew back to its sender 🪺', true);
+  if (!row) await db.insert(eggs).values({ key: egg.key, sender: egg.sender, max: 1, kind: KIND_ID[kind], reserved: 0, createdAt: now }).onConflictDoNothing().run();
+  // a free hatch (newcomer or reply egg): the pair (sender -> tapper) pays only once, ever
+  if (!rule.spends) {
+    const pair = await db.insert(pairs).values({ sender: egg.sender, recipient: clicker, ts: now }).onConflictDoNothing().returning().run();
+    if (!pair.length) return answer(q, 'This friend already gave you an egg — one egg per friend.', true);
   }
-  let tookNow = false;
-  if (!row) {
-    if (needsTray(kind, S)) {
-      if (!(await take(egg.sender, kind))) return answer(q, `The sender has no ${KIND_META[kind].name.toLowerCase()}s left. Ask them for another egg!`, true);
-      tookNow = true;
-    }
-    const put = await db.insert(eggs).values({ key: egg.key, sender: egg.sender, max: 1, kind: KIND_ID[kind], reserved: tookNow ? 1 : 0, createdAt: now }).onConflictDoNothing().returning().run();
-    if (!put.length && tookNow) { await give(egg.sender, kind); tookNow = false; }
-  }
-  // the pair: (sender -> tapper) can pay only once, ever
-  const pair = await db.insert(pairs).values({ sender: egg.sender, recipient: clicker, ts: now }).onConflictDoNothing().returning().run();
-  if (!pair.length) return answer(q, 'This friend already gave you an egg — one egg per friend.', true);
+  const unpair = () => (rule.spends ? null : db.delete(pairs).where(and(eq(pairs.sender, egg.sender), eq(pairs.recipient, clicker))).run());
   // one tapper per egg
   const taken = await db.update(eggs).set({ hatched: sql`${eggs.hatched} + 1` }).where(and(eq(eggs.key, egg.key), lt(eggs.hatched, 1))).returning().run();
-  if (!taken.length) {
-    await db.delete(pairs).where(and(eq(pairs.sender, egg.sender), eq(pairs.recipient, clicker))).run();
-    return answer(q, 'This egg has already hatched 🐣');
+  if (!taken.length) { await unpair(); return answer(q, 'This egg has already hatched 🐣'); }
+  const unhatch = () => db.update(eggs).set({ hatched: sql`${eggs.hatched} - 1` }).where(eq(eggs.key, egg.key)).run();
+  // a player already in Egg: the hatch costs the sender one egg from their tray
+  if (spends) {
+    await refill(egg.sender, now, S);
+    if (!(await take(egg.sender, 'egg'))) {
+      await unhatch();
+      return answer(q, 'The sender is out of eggs for players already in Egg. Their tray refills every few hours — or ask a friend who is new here!', true);
+    }
   }
-  const undo = async () => {
-    await db.update(eggs).set({ hatched: sql`${eggs.hatched} - 1` }).where(eq(eggs.key, egg.key)).run();
-    await db.delete(pairs).where(and(eq(pairs.sender, egg.sender), eq(pairs.recipient, clicker))).run();
-  };
+  const undo = async () => { await unhatch(); await unpair(); if (spends) await give(egg.sender, 'egg'); };
   const pay = (tgId, amount, event, ref) => (kind === 'egg'
     ? credit({ tgId, amount, kind: event, ref, now })
     : creditKind({ tgId, kind: KIND_ID[kind], amount, event, ref, now, cap: S.kindCap[kind] }));
@@ -130,12 +122,14 @@ export async function hatchEgg(q, egg, now, S, clickerNew) {
     return answer(q, r === 'supply' && kind !== 'egg' ? `All ${KIND_META[kind].name.toLowerCase()}s are out 🥚` : failText(r), true);
   }
   await pay(egg.sender, rule.sender, 'sender', `snd:${egg.key}:${clicker}`);
-  const unit = kind === 'egg' ? 'EGG' : KIND_META[kind].name;
+  const unit = kind === 'egg' ? 'EGG' : `${KIND_META[kind].name} token`;
   const fmt = (a) => (kind === 'egg' ? fmtEgg(a) : fmtKind(a, KIND_ID[kind]));
-  await answer(q, `🐣 +${fmt(rule.clicker)} ${unit}! The sender got +${fmt(rule.sender)}.`);
+  const what = kind === 'egg' ? '🐣' : `${KIND_META[kind].emoji} ${KIND_META[kind].name}!`;
+  await answer(q, `${what} +${fmt(rule.clicker)} ${unit}! The sender got +${fmt(rule.sender)}.`, kind !== 'egg');
 
+  // the message turns into the egg that came out: the kind's (animated) emoji, big
   const target = q.inline_message_id ? { inline_message_id: q.inline_message_id } : { chat_id: q.message?.chat.id, message_id: q.message?.message_id };
-  const m = eggMessage(kind, kinds, true);
+  const m = kind === 'egg' && !kindRow(kinds, 'egg')?.customEmojiId ? { text: '🐣' } : eggMessage(kind, kinds);
   await quietly(api.editMessageText({ ...target, text: m.text, ...(m.entities ? { entities: m.entities } : {}), reply_markup: afterHatchKeyboard() }));
 }
 
@@ -144,7 +138,7 @@ export const rareReward = (kinds, kind) => { const a = toKindUnits(kindRow(kinds
 
 /** The line under an egg in the inline results: what hatching it pays, and how many the player holds. */
 export function describeKind(kind, S, have, kinds) {
-  if (kind === 'egg') return `A friend new to Egg hatches it: you both get +${fmtEgg(S.reward.friend)} EGG (+${fmtEgg(S.reward.premium)} with Premium)${needsTray('egg', S) ? ` · ${have} in your tray` : ''}`;
+  if (kind === 'egg') return `Free for friends new to Egg${S.tray.unlimited ? '' : ` · ${have} left for players already in Egg`} · it hatches as an egg, golden, diamond or Cocoon`;
   const [a] = rareReward(kinds, kind);
   return `${have} in your tray · you both get +${fmtKind(a, KIND_ID[kind])} ${KIND_META[kind].name} token`;
 }

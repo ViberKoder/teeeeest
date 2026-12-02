@@ -43,3 +43,16 @@ describe('channel egg rules', () => {
     expect(dropOpen({ ...d, burst: 1 }, 1000)).toBe(false);
   });
 });
+
+// @ts-expect-error plain JS
+import { hatchRule } from '../tgcloud/lib/rules.js';
+describe('hatch rule', () => {
+  const E = 1_000_000_000n;
+  const base = { clickerNew: true, isReply: false, clickerPremium: false, senderPremium: false, friend: E, premium: 3n * E };
+  it('a newcomer or a reply egg is free; anyone else spends one of the sender\'s tray eggs', () => {
+    expect(hatchRule(base)).toEqual({ clicker: E, sender: E, spends: false });
+    expect(hatchRule({ ...base, clickerNew: false, isReply: true })).toEqual({ clicker: E, sender: E, spends: false });
+    expect(hatchRule({ ...base, clickerNew: false })).toEqual({ clicker: E, sender: E, spends: true });
+    expect(hatchRule({ ...base, clickerNew: false, clickerPremium: true })).toEqual({ clicker: 3n * E, sender: E, spends: true });
+  });
+});

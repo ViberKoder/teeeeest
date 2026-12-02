@@ -21,6 +21,10 @@ import { sweepDrops } from '../tgcloud/lib/drops.js';
 import { chats } from '../tgcloud/schema.js';
 // @ts-expect-error plain JS
 import { MAX_SUPPLY } from '../tgcloud/lib/config.js';
+// @ts-expect-error plain JS
+import { DEFAULT_KINDS, forgetKinds, saveKinds } from '../tgcloud/lib/kinds.js';
+// @ts-expect-error plain JS
+import { give, trayOf } from '../tgcloud/lib/tray.js';
 
 const E = 1_000_000_000n;
 const T0 = Math.floor(Date.UTC(2026, 11, 1, 12) / 1000);
@@ -48,12 +52,14 @@ async function channelWithPost() {
   return { chat: { id: -100500, type: 'channel' }, message_id: m.message_id };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   resetDb();
   calls.length = 0;
   clock = T0;
   Date.now = () => clock * 1000;
   botState.memberCount = 1000;
+  forgetKinds();
+  await saveKinds(DEFAULT_KINDS.map((x: any) => ({ ...x, weight: x.id === 1 ? 1 : 0 })), T0); // every egg hatches plain here
 });
 void realNow; void api;
 
@@ -91,16 +97,24 @@ describe('egg to a friend', () => {
     expect(edit.text).toBe('🐣');
     expect(edit.reply_markup.inline_keyboard[0].map((b: any) => b.text)).toEqual(['📱 Hatch App', 'Send 🥚']);
   });
-  it('an existing player gets nothing and the egg stays hatchable', async () => {
+  it('an existing player hatches for one of the sender\'s tray eggs; with an empty tray the egg stays hatchable', async () => {
     const s = user(2101);
     const old = user(2102);
     await tap(old, 'zz'); // old registers
     const data = await newEgg(s);
+    const tray0 = (await trayOf(2101)).egg;
+    for (let i = 0; i < tray0; i++) await tap(user(2150 + i), 'zz'); // registers more old players
+    // spend the starting eggs on other existing players
+    for (let i = 0; i < tray0; i++) expect((await tap(user(2150 + i), await newEgg(s), { inline_message_id: `s${i}` })).text).toContain('+1 EGG');
+    expect((await trayOf(2101)).egg).toBe(0);
     const r = await tap(old, data);
-    expect(r.text).toContain('already in Egg');
+    expect(r.text).toContain('out of eggs');
     expect(await bal(2102)).toBe(0n);
-    const r2 = await tap(user(2103), data, { inline_message_id: 'im2' });
+    const r2 = await tap(user(2103), data, { inline_message_id: 'im2' }); // a newcomer: free
     expect(r2.text).toContain('+1 EGG');
+    await give(2101, 'egg', 1);
+    expect((await tap(old, await newEgg(s), { inline_message_id: 'im3' })).text).toContain('+1 EGG');
+    expect((await trayOf(2101)).egg).toBe(0);
   });
   it('cannot hatch your own egg; a forged egg is rejected', async () => {
     const s = user(2201);
@@ -121,8 +135,9 @@ describe('egg to a friend', () => {
     const A = user(2401), B = user(2402);
     const d1 = await newEgg(A);
     await tap(B, d1, { inline_message_id: 'p1' }); // A->B paid
+    await give(2401, 'egg', -100); // no tray eggs left for players already in Egg
     const d2 = await newEgg(A);
-    expect((await tap(B, d2)).text).toContain('already in Egg'); // B is not new any more
+    expect((await tap(B, d2)).text).toContain('out of eggs'); // B is not new any more: it would cost A a tray egg
     const d3 = await newEgg(B);
     const r = await tap(A, d3, { inline_message_id: 'p2' }); // reply egg B->A pays once
     expect(r.text).toContain('+1 EGG');

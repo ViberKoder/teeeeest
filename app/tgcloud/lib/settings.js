@@ -37,7 +37,7 @@ export const SPEC = {
   tray_every: { label: 'A new egg drops every', unit: 'seconds', min: 60, max: 604800, def: '10800', integer: true, group: 'Egg drops' },
   tray_max: { label: 'Tray slots', unit: 'eggs', min: 1, max: 50, def: '5', integer: true, group: 'Egg drops', hint: 'While the tray is full the timer waits.' },
   tray_start: { label: 'Eggs a new player starts with', unit: 'eggs', min: 0, max: 50, def: '3', integer: true, group: 'Egg drops' },
-  egg_unlimited: { label: 'Plain eggs are unlimited (1 = yes, 0 = only from the tray)', unit: '', min: 0, max: 1, def: '1', integer: true, group: 'Egg drops', hint: 'With 1 the plain egg can always be sent, and drops only matter for the rare kinds.' },
+  egg_unlimited: { label: 'Hatches by players already in Egg are free (1 = yes, 0 = each costs the sender one tray egg)', unit: '', min: 0, max: 1, def: '0', integer: true, group: 'Egg drops', hint: 'Eggs hatched by newcomers never cost a tray egg.' },
   egg_return_after: { label: 'An unhatched egg flies back to the tray after', unit: 'seconds', min: 600, max: 2592000, def: '86400', integer: true, group: 'Egg drops' },
   beacon_every: { label: 'Public stats beacon, at most every', unit: 'seconds', min: 30, max: 86400, def: '60', integer: true, group: 'Public stats' },
 };

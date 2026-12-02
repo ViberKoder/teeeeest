@@ -63,8 +63,7 @@ async function handle(input, ctx) {
     }
 
     case 'prepare': {
-      const kind = String(input.kind ?? 'egg');
-      if (!KINDS.includes(kind) || !kindRow(await getKinds(), kind)?.enabled) fail('bad-kind');
+      const kind = 'egg'; // every egg goes out plain; the kind is rolled when it hatches
       await refill(me, now, S);
       const { data, result } = await eggResult(me, kind, S);
       const egg = await parseEggData(data);
@@ -81,7 +80,7 @@ async function handle(input, ctx) {
         if (row) await returnEgg(row);
         fail('prepare-failed');
       }
-      return { id: prepared.id, key: egg.key, kind, reserved: needsTray(kind, S) };
+      return { id: prepared.id, key: egg.key, kind, reserved: false };
     }
 
     case 'cancel': {
