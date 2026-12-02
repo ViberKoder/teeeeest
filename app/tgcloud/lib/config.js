@@ -1,10 +1,11 @@
 // Where the token lives and how the game pays. Not secret (keys live in lib/publisherkey.js, git-ignored).
-export const NETWORK = 'testnet';
-export const TONCENTER = 'https://testnet.toncenter.com/api/v2';
-export const MINTER = '0:924d81f700c7d43a126263a9f79f6cb6354a64ecd9f84002be602846820d4b5b';
+export const NETWORK = 'mainnet';
+export const TONCENTER = 'https://toncenter.com/api/v2';
+// none until the owner deploys the EGG token from the panel (Token → Create the token → Use it in the bot sets `minter` in settings)
+export const MINTER = '';
 
 // The bot's own wallet: funds prepared wallets' first request and writes the public stats beacon.
-export const VAULT = '0:7c77010e031806c6dc74fcad8541b51c24658d42caae7150dc51cbc8b65f7e6a';
+export const VAULT = '0:935db58b262e393c2c0a3ea5fa617d2000c3cfa4ff8c19224582e0fc74810ef9';
 
 export const BOT_USERNAME = 'hatchapp';
 export const APP_URL = 'https://app8930916503.tgcloud.ai/';

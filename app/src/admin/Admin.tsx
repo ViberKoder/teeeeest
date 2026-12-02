@@ -18,6 +18,7 @@ import { useToast } from '../ui/toast';
 import { Overview, readToken, TokenInfo } from './data';
 import { BroadcastTab, EggsTab, SquadsTab, StatsTab, TasksTab } from './owner';
 import { SftTab } from './sft';
+import { fmtAddr, SignerBar, useSigner } from './signer';
 
 const egg = (v: bigint, f = 2) => formatUnits(v, 9, f);
 const ago = (t: number) => {
@@ -31,7 +32,7 @@ const TEAM_TABS = ['Overview', 'Game', 'Posts', 'Players', 'Token', 'Team', 'Log
 type Tab = (typeof OWNER_TABS)[number] | (typeof TEAM_TABS)[number];
 const LABEL: Record<Tab, string> = {
   Sft: 'Токен SFT', Eggs: 'Яйца', Tasks: 'Задания', Squads: 'Сквады', Broadcast: 'Рассылка', Stats: 'Статистика',
-  Overview: 'Обзор', Game: 'Награды и лимиты', Posts: 'Посты', Players: 'Игроки', Token: 'Старый токен EGG', Team: 'Команда', Log: 'Журнал',
+  Overview: 'Обзор', Game: 'Награды и лимиты', Posts: 'Посты', Players: 'Игроки', Token: 'Токен EGG', Team: 'Команда', Log: 'Журнал',
 };
 
 function Card({ title, children, right }: { title?: string; children: React.ReactNode; right?: React.ReactNode }) {
@@ -96,7 +97,7 @@ export function Admin() {
         {tab === 'Broadcast' && <BroadcastTab />}
         {tab === 'Stats' && <StatsTab />}
         {tab === 'Overview' && <OverviewTab ov={ov} reload={load} />}
-        {tab === 'Token' && (appWallet ? <TokenTab ov={ov} reload={load} /> : <div className="gate"><p>Старый токен EGG подписывается кошельком приложения: откройте кошелёк в боте.</p></div>)}
+        {tab === 'Token' && <TokenTab ov={ov} reload={load} />}
         {tab === 'Game' && <GameTab ov={ov} reload={load} />}
         {tab === 'Posts' && <PostsTab ov={ov} reload={load} />}
         {tab === 'Players' && <PlayersTab />}
@@ -150,21 +151,22 @@ function OverviewTab({ ov, reload }: { ov: Overview; reload: () => Promise<void>
 
 // ------------------------------------------------------------------ token
 function TokenTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) {
-  const w = useWallet();
+  const signer = useSigner();
   const toast = useToast();
   const [t, setT] = useState<TokenInfo | null>(null);
   const [busy, setBusy] = useState('');
-  const me = w.provider!.address;
+  const me = signer?.address ?? null;
+  const active = ov.minter || cfg.master;
 
-  const refresh = useCallback(async () => { try { setT(await readToken(cfg.master || ov.minter)); } catch { toast('Could not read the token'); } }, [ov.minter, toast]);
+  const refresh = useCallback(async () => { if (!active) return; try { setT(await readToken(active)); } catch { toast('Could not read the token'); } }, [active, toast]);
   useEffect(() => { void refresh(); }, [refresh]);
 
   /** Sends one message from the admin's own wallet, then waits for the chain to show the change. */
   const send = async (label: string, body: ReturnType<typeof dropAdminBody>, changed: () => Promise<boolean>) => {
-    if (!t) return;
+    if (!t || !signer) return;
     setBusy(label);
     try {
-      await w.provider!.send([{ to: t.address, value: toNano('0.05'), bounce: true, body }]);
+      await signer.send([{ to: t.address, value: toNano('0.05'), bounce: true, body }]);
       toast(`${label}: sent`);
       for (let i = 0; i < 25; i++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -179,12 +181,13 @@ function TokenTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> })
     }
   };
 
-  const isAdmin = !!t?.admin && t.admin.equals(me);
-  const isNext = !!t?.nextAdmin && t.nextAdmin.equals(me);
+  const isAdmin = !!me && !!t?.admin && t.admin.equals(me);
+  const isNext = !!me && !!t?.nextAdmin && t.nextAdmin.equals(me);
   return (
     <>
       <h1>Token</h1>
-      {!t ? <Card><p>Reading the token contract…</p></Card> : (
+      <SignerBar signer={signer} admin={t?.admin ?? null} />
+      {!active ? <Card><p>No EGG token on {ov.network} yet: create it below with your wallet, then press “Use it in the bot”.</p></Card> : !t ? <Card><p>Reading the token contract…</p></Card> : (
         <>
           <Card title={`${t.name || 'Token'} · ${t.symbol}`} right={<a className="lnk" href={`${endpoints.explorer}/${cfg.master}`} target="_blank" rel="noreferrer">Contract ↗</a>}>
             <div className="stats">
@@ -215,7 +218,7 @@ function TokenTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> })
           </div>
         </>
       )}
-      <CreateToken ov={ov} reload={reload} />
+      {signer ? <CreateToken ov={ov} reload={reload} signer={signer} /> : <Card><p>Connect a wallet above to create a token.</p></Card>}
     </>
   );
 }
@@ -292,10 +295,9 @@ function AdminCard({ t, disabled, isAdmin, isNext, send }: { t: TokenInfo; disab
   );
 }
 
-function CreateToken({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) {
-  const w = useWallet();
+function CreateToken({ ov, reload, signer }: { ov: Overview; reload: () => Promise<void>; signer: NonNullable<ReturnType<typeof useSigner>> }) {
   const toast = useToast();
-  const [f, setF] = useState({ name: 'Egg', symbol: 'EGG', description: 'Hatch eggs. Earn EGG.', image: 'https://app8930916503.tgcloud.ai/icon.png', supply: '1000000000', growth: '2000000', period: '60', daily: '1000', burst: '1000' });
+  const [f, setF] = useState({ name: 'Egg', symbol: 'EGG', description: 'Hatch eggs. Earn EGG.', image: 'https://app8930916503.tgcloud.ai/icon.png', supply: '1000000000', growth: '2000000', period: '60', daily: cfg.network === 'mainnet' ? '100000' : '1000', burst: cfg.network === 'mainnet' ? '1000000' : '1000' });
   const [stage, setStage] = useState<'form' | 'sending' | 'waiting' | 'ready'>('form');
   const [err, setErr] = useState('');
   const spec = useMemo(() => {
@@ -306,20 +308,20 @@ function CreateToken({ ov, reload }: { ov: Overview; reload: () => Promise<void>
       if (!f.name || !f.symbol || maxSupply <= 0n || maxGrowth <= 0n || maxGrowth > maxSupply || periodSeconds < 60) return null;
       const launchAt = Math.floor(Date.now() / 1000);
       const { init, address } = minterStateInit({
-        maxSupply, admin: w.provider!.address, publisherKey: Buffer.from(ov.publisherKey, 'hex'), maxGrowth, periodSeconds, walletDaily, walletBurst, launchAt,
+        maxSupply, admin: signer.address, publisherKey: Buffer.from(ov.publisherKey, 'hex'), maxGrowth, periodSeconds, walletDaily, walletBurst, launchAt,
         metadata: onchainMetadata({ name: f.name, symbol: f.symbol, decimals: 9, description: f.description, image: f.image }),
       }, eggMinterCode);
       return { init, address };
     } catch { return null; }
     // launchAt changes with every render on purpose only when the form changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f, ov.publisherKey]);
+  }, [f, ov.publisherKey, signer.address]);
 
   const deploy = async () => {
     if (!spec) return;
     setStage('sending'); setErr('');
     try {
-      await w.provider!.send([{ to: spec.address, value: toNano('0.15'), bounce: false, body: topUpBody(), init: spec.init }]);
+      await signer.send([{ to: spec.address, value: cfg.network === 'mainnet' ? toNano('0.25') : toNano('0.15'), bounce: false, body: topUpBody(), init: spec.init }]);
       setStage('waiting');
       for (let i = 0; i < 30; i++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -358,10 +360,10 @@ function CreateToken({ ov, reload }: { ov: Overview; reload: () => Promise<void>
         <Field label="Per wallet at launch"><input value={f.burst} onChange={(e) => setF({ ...f, burst: e.target.value })} inputMode="decimal" /></Field>
       </div>
       <div className="rows">
-        <div><span>Admin</span><b className="mono">your wallet</b></div>
+        <div><span>Admin</span><b className="mono">{fmtAddr(signer.address)}</b></div>
         <div><span>Signing key</span><b className="mono">{ov.publisherKey.slice(0, 14)}… (the bot’s)</b></div>
         <div><span>Address</span><b className="mono">{spec ? spec.address.toString({ bounceable: false, testOnly: ov.network === 'testnet' }) : 'check the numbers'}</b></div>
-        <div><span>Cost</span><b>≈ 0.15 TON (you have {formatUnits(w.data.ton, 9, 3)})</b></div>
+        <div><span>Cost</span><b>≈ {cfg.network === 'mainnet' ? '0.25' : '0.15'} TON from {fmtAddr(signer.address)}</b></div>
       </div>
       {err && <p className="warn">{err}</p>}
       <div className="actions">

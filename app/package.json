@@ -13,7 +13,9 @@
     "deploy": "npm run build && tgcloud push",
     "status": "tgcloud status",
     "build:testnet": "VITE_NETWORK=testnet VITE_JETTON_MASTER=0:924d81f700c7d43a126263a9f79f6cb6354a64ecd9f84002be602846820d4b5b VITE_VAULT_ADDRESS=0:7c77010e031806c6dc74fcad8541b51c24658d42caae7150dc51cbc8b65f7e6a npm run build",
-    "deploy:testnet": "npm run build:testnet && tgcloud push"
+    "deploy:testnet": "npm run build:testnet && tgcloud push",
+    "build:mainnet": "VITE_NETWORK=mainnet VITE_VAULT_ADDRESS=0:935db58b262e393c2c0a3ea5fa617d2000c3cfa4ff8c19224582e0fc74810ef9 npm run build",
+    "deploy:mainnet": "npm run build:mainnet && tgcloud push"
   },
   "dependencies": {
     "@egg/sdk": "*",

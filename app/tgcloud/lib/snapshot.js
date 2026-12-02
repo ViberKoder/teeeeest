@@ -39,6 +39,7 @@ export async function currentRoot(now) {
   if (last && last.version !== 'stale' && now - last.createdAt < REBUILD_EVERY) return last;
   const { leaves, version: v0 } = await ledger();
   const minter = await activeMinter();
+  if (!minter) return null; // no token yet (mainnet before the owner deployed it)
   const version = `${minter.slice(-8)}:${v0}`; // a root is bound to ONE token contract
   if (last && last.version === version) return last;
   if (!leaves.length) return last ?? null;
