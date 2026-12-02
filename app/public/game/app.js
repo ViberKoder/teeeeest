@@ -454,7 +454,7 @@ function bindJoin(root) {
     if (!LIVE) return toast('Turn any group or channel you own into a squad');
     const cta = $('[data-create]', root).parentElement;
     if (cta.querySelector('input')) return;
-    cta.insertAdjacentHTML('afterbegin', `<div class="search" style="margin:0 0 10px"><input placeholder="Squad name" maxlength="24" data-nm></div><div class="search" style="margin:0 0 10px"><input placeholder="t.me link of your chat (optional)" data-lk></div>`);
+    cta.insertAdjacentHTML('afterbegin', `<div class="search" style="margin:0 0 10px"><input placeholder="Squad name" maxlength="24" data-nm style="flex:1;width:100%;background:transparent;border:0;color:inherit;font:inherit;font-size:17px;outline:none;padding:12px 4px"></div><div class="search" style="margin:0 0 10px"><input placeholder="t.me link of your chat (optional)" data-lk style="flex:1;width:100%;background:transparent;border:0;color:inherit;font:inherit;font-size:17px;outline:none;padding:12px 4px"></div>`);
     const b = $('[data-create]', root); b.innerHTML = 'Create'; b.onclick = async () => {
       const name = $('[data-nm]', root).value.trim(), link = $('[data-lk]', root).value.trim();
       try { await EL.call('squad', { action: 'create', name, link }); hap.ok(); toast(`Squad ${name} created`, true); if (stack.includes('joinSheet')) closeSheet('joinSheet'); await loadSquad(); renderSquad(); }
@@ -507,16 +507,16 @@ function earnRow(t) {
 function liveTaskRow(t) {
   const busy = taskState[t.id] === 'busy', check = taskState[t.id] === 'check';
   const right = t.done ? `<div class="done">${ICO.check}</div>` : busy ? `<span class="spin sm"></span>` : check ? `<span class="prg" style="color:var(--accent)">Check</span>` : ICO.chev;
-  const ic = { friend: 'invite', friends3: 'invite', squad: 'squad', premium: 'star', streak7: 'day', channel: 'chan', claim: 'mint', transfer: 'send' }[t.id] || ({ channel: 'chan', boost: 'boost', link: 'story' }[t.type]) || 'hatch';
-  const k = { 1: 'egg', 2: 'golden', 3: 'diamond', 4: 'cocoon' }[t.kind || 1];
-  const amt = t.quest ? t.reward : fmtK(t.reward, 'egg');
+  const ic = (t.custom ? { channel: 'chan', code: 'star', link: 'story' }[t.type] : { friend: 'invite', friends3: 'invite', squad: 'squad', premium: 'star', streak7: 'day', channel: 'chan', claim: 'mint', transfer: 'send' }[t.id]) || 'hatch';
+  const k = 'egg';
+  const amt = fmtK(t.reward, 'egg');
   return `<div class="row erow ${t.done ? 'isdone' : ''}" data-go="${t.id}"><div class="ti">${TI[ic][1].replace('stroke="#fff"', 'stroke="currentColor"').replace('fill="#fff"', 'fill="currentColor"')}</div><div class="main"><div class="t">${t.title}</div><div class="rwl">+${amt}${eggImg(14, false, k)}${k !== 'egg' ? ` <span style="opacity:.6">${KIND_UNIT[k]}</span>` : ''}</div></div>${right}</div>`;
 }
 function renderTasks() {
   if (LIVE) {
     const T = LV.tasks;
     if (!T) { $('#taskBody').innerHTML = '<div class="row" style="justify-content:center;color:var(--sec)"><span class="spin sm"></span></div>'; return; }
-    const quests = (T.quests || []).map(q => ({ ...q, quest: true }));
+    const quests = T.custom || [];
     $('#taskBody').innerHTML = (quests.length ? `<div class="hdr">Specials</div><div class="card" style="margin:0 16px">${quests.map(liveTaskRow).join('')}</div>` : '')
       + `<div class="hdr">Get started</div><div class="card" style="margin:0 16px">${T.list.map(liveTaskRow).join('')}</div>`
       + `<div class="ftr">Tasks are checked by the bot — on Telegram and on TON — and pay once.${T.error ? ' ' + T.error : ''}</div><div style="height:90px"></div>`;
@@ -528,28 +528,51 @@ function renderTasks() {
   const cd = $('#claimDay'); cd.onclick = () => { if (dayClaimed) return; hap.ok(); dayClaimed = true; addBal(200); toast('+200 EGG · day 5 check-in', true); renderTasks(); };
 }
 const allTasks = () => EARN.flatMap(g => g.items);
+const TASK_WHY = { 'not-joined': 'Join the chat first, then tap Check', 'play-first': 'Hatch or send your first egg to unlock tasks', 'wrong-code': 'That is not the code', 'check-failed': 'Telegram did not answer, try again', banned: 'Your account can not earn right now', supply: 'All EGG are out' };
+function openCode(t) {
+  const sh = $('#txSheet');
+  sh.innerHTML = `<div class="sh"><button class="gbtn" data-x aria-label="Close">${X}</button><span></span><span style="width:44px"></span></div>
+    <div class="txc"><div class="aic" style="background:radial-gradient(circle at 50% 40%,#3a2a10,#141414)">${eggImg(52)}</div><h3>${t.title}</h3><p>${t.hint || 'Enter the secret code'}</p>
+      <div class="search" style="margin:14px 0 0"><input data-code placeholder="Code" autocomplete="off" style="flex:1;width:100%;background:transparent;border:0;color:inherit;font:inherit;font-size:17px;outline:none;padding:12px 4px"></div></div>
+    <div class="btns2"><button class="btn sec" data-c="0">Cancel</button><button class="btn" data-c="1">Check</button></div>`;
+  sh.querySelector('[data-x]').onclick = () => closeSheet('txSheet');
+  sh.querySelector('[data-c="0"]').onclick = () => closeSheet('txSheet');
+  sh.querySelector('[data-c="1"]').onclick = async () => {
+    const code = sh.querySelector('[data-code]').value.trim(); if (!code) return;
+    try { const r = await EL.call('tasks', { action: 'check', id: t.id, code }); if (r.ok) { hap.ok(); closeSheet('txSheet'); toast(`+${fmtK(t.reward, 'egg')} EGG · ${t.title}`, true); LV.tasks = await EL.call('tasks', {}); renderTasks(); loadEggs(); } else toast(TASK_WHY[r.reason] || 'Not done yet'); }
+    catch (_) { toast('Could not check, try again'); }
+  };
+  openSheet('txSheet');
+}
 async function liveTask(id) {
   const T = LV.tasks; if (!T) return;
-  const t = [...(T.quests || []), ...T.list].find(x => x.id === id); if (!t || t.done || taskState[id] === 'busy') return;
+  const t = [...(T.custom || []), ...T.list].find(x => x.id === id); if (!t || t.done || taskState[id] === 'busy') return;
   hap.tap();
-  if (t.type && taskState[id] !== 'check') {
+  if (t.custom && t.type === 'code') return openCode(t);
+  if (t.custom && taskState[id] !== 'check') {
     // first tap: go and do it; the second tap asks the bot to check
-    const url = t.type === 'link' ? t.target : t.type === 'boost' ? EL.boostUrl(t.target) : EL.chatUrl(t.target);
-    if (url) EL.openLink(url);
+    if (t.url) EL.openLink(t.url);
     taskState[id] = 'check'; renderTasks(); return;
   }
-  if (!t.type) {
+  if (!t.custom) {
     if (t.id === 'squad') return setTab('pSquad');
     if (t.id === 'friend' || t.id === 'friends3') return openSend();
     if (t.id === 'claim' || t.id === 'transfer') { location.href = '/'; return; }
   }
   taskState[id] = 'busy'; renderTasks();
   try {
-    const r = await EL.call('tasks', t.type ? { check: id } : {});
-    LV.tasks = r; delete taskState[id];
-    const now = [...(r.quests || []), ...r.list].find(x => x.id === id);
-    if (now && now.done) { hap.ok(); toast(`Done · ${t.title}`, true); loadEggs(); }
-    else toast(t.type === 'channel' ? 'Join the chat first, then tap Check' : t.type === 'boost' ? 'Boost the channel first, then tap Check' : t.type === 'link' ? 'Hatch your first egg to unlock this task' : 'Not done yet');
+    if (t.custom) {
+      const r = await EL.call('tasks', { action: 'check', id });
+      delete taskState[id];
+      if (r.ok) { hap.ok(); toast(`+${fmtK(t.reward, 'egg')} EGG · ${t.title}`, true); loadEggs(); }
+      else toast(TASK_WHY[r.reason] || 'Not done yet');
+      LV.tasks = await EL.call('tasks', {});
+    } else {
+      const r = await EL.call('tasks', {});
+      LV.tasks = r; delete taskState[id];
+      const now = r.list.find(x => x.id === id);
+      if (now && now.done) { hap.ok(); toast(`Done · ${t.title}`, true); loadEggs(); } else toast('Not done yet');
+    }
   } catch (_) { delete taskState[id]; toast('Could not check, try again'); }
   renderTasks();
 }
