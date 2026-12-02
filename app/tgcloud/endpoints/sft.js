@@ -4,12 +4,13 @@ import { users } from '../schema.js';
 import { ensureUser, KIND_DECIMALS, kindBalances } from '../lib/ledger.js';
 import { KIND_BY_ID, KIND_META } from '../lib/kinds.js';
 import { lockWallet, SFT_KINDS, sftClaimFor, sftConfig } from '../lib/sft.js';
+import { wire } from '../lib/wire.js';
 
 // The SFT (rare eggs as on-chain tokens) for the player's own wallet.
 //   { action: 'state' }  the minter, the kinds, what the ledger owes and the claim payload for the linked wallet
 // The payload is a proof plus a voucher the contract re-checks in full; it is handed out only for the caller's own verified wallet,
 // and from then on that wallet is the account's wallet for good.
-export default async function (input, ctx) {
+async function handle(input, ctx) {
   const id = ctx.initData.user.id;
   const now = Math.floor(Date.now() / 1000);
   const action = String(input?.action ?? 'state');
@@ -30,3 +31,6 @@ export default async function (input, ctx) {
   }
   return { minter: cfg.minter, certKey: cfg.certKey, ready: cfg.ready, reason: cfg.reason, address, kinds, claim };
 }
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));

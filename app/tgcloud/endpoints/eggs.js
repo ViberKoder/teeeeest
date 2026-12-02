@@ -13,6 +13,7 @@ import { chances, getKinds, KIND_BY_ID, KIND_ID, KIND_META, kindRow, KINDS } fro
 import { ensureUser, kindBalances } from '../lib/ledger.js';
 import { getSettings } from '../lib/settings.js';
 import { needsTray, refill, returnEgg, sweepEggs } from '../lib/tray.js';
+import { wire } from '../lib/wire.js';
 
 const fail = (m) => { throw new EndpointError(m, { code: m }); };
 
@@ -31,7 +32,7 @@ async function hatchedBy(me, limit = 10) {
   return out;
 }
 
-export default async function (input, ctx) {
+async function handle(input, ctx) {
   const me = ctx.initData.user.id;
   const now = Math.floor(Date.now() / 1000);
   const S = await getSettings();
@@ -91,3 +92,6 @@ export default async function (input, ctx) {
       return fail('unknown-action');
   }
 }
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));

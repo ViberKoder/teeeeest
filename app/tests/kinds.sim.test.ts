@@ -14,7 +14,9 @@ import chosen from '../tgcloud/handlers/chosen_inline_result.js';
 import message from '../tgcloud/handlers/message.js';
 void message;
 // @ts-expect-error plain JS
-import eggsEp from '../tgcloud/endpoints/eggs.js';
+import eggsRaw from '../tgcloud/endpoints/eggs.js';
+import { boundary } from './boundary';
+const eggsEp = (i: any, c: any) => boundary(eggsRaw(i, c));
 // @ts-expect-error plain JS
 // @ts-expect-error plain JS
 import { credit, kindBalances } from '../tgcloud/lib/ledger.js';

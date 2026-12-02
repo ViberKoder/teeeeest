@@ -73,6 +73,12 @@ interface Serverless {
 const serverless = (): Serverless | null => (window as unknown as { Telegram?: { WebApp?: { Serverless?: Serverless } } }).Telegram?.WebApp?.Serverless ?? null;
 const useServerless = () => !cfg.apiUrl && Boolean(serverless());
 
+/** The bot sends maps keyed by kind id as { k2: … } (Serverless refuses numeric keys, see tgcloud/lib/wire.js): put them back. */
+export const unwire = (x: unknown): unknown =>
+  Array.isArray(x) ? x.map(unwire)
+  : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [/^k\d+$/.test(k) ? k.slice(1) : k, unwire(v)]))
+  : x;
+
 function viaServerless<T>(name: string, input: object = {}): Promise<T> {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -81,7 +87,7 @@ function viaServerless<T>(name: string, input: object = {}): Promise<T> {
       if (done) return;
       done = true;
       clearTimeout(t);
-      if (!err) return resolve(result as T);
+      if (!err) return resolve(unwire(result) as T);
       const code = err.parameters?.code ?? err.message ?? 'request-failed';
       reject(new ApiError(code, code === 'no-entitlement' ? 404 : err.type === 'ENDPOINT_ERROR' ? 400 : 500));
     });

@@ -3,6 +3,8 @@
 (function () {
   const TG = window.Telegram && window.Telegram.WebApp;
   const bridge = TG && TG.initData && TG.Serverless;
+  // the bot sends maps keyed by kind id as { k2: … } (Serverless refuses numeric keys, see tgcloud/lib/wire.js): put them back
+  const unwire = (x) => Array.isArray(x) ? x.map(unwire) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [/^k\d+$/.test(k) ? k.slice(1) : k, unwire(v)])) : x;
   const call = (name, input = {}) => new Promise((resolve, reject) => {
     if (!bridge) return reject(new Error('offline'));
     let done = false;
@@ -11,7 +13,7 @@
       if (done) return;
       done = true; clearTimeout(t);
       if (err) { const e = new Error((err.parameters && err.parameters.code) || err.message || 'request-failed'); e.code = e.message; return reject(e); }
-      resolve(res);
+      resolve(unwire(res));
     });
   });
   // amounts arrive as exact strings in a kind's units (EGG, golden, diamond: 9 decimals; Cocoon: 0)

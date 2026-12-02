@@ -11,7 +11,9 @@ import {
   MULTI_DEPLOY_VALUE, MULTI_TRANSFER_TON, parseMultiBalances, readMultiWalletAddress, registerKindBody, signCert,
 } from '@egg/sdk';
 import { resetDb } from 'sdk';
-import sftEp from '../tgcloud/endpoints/sft.js';
+import sftRaw from '../tgcloud/endpoints/sft.js';
+import { boundary } from './boundary';
+const sftEp = (i: any, c: any) => boundary(sftRaw(i, c));
 import { creditKind } from '../tgcloud/lib/ledger.js';
 import { setSetting } from '../tgcloud/lib/settings.js';
 import { buildSftTree } from '../tgcloud/lib/sft.js';

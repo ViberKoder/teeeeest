@@ -25,6 +25,7 @@ import { verify as edVerify } from '../lib/ed25519.js';
 import { Builder } from '../lib/cell.js';
 import { customTasks, squads } from '../schema.js';
 import { MAX_SUPPLY } from '../lib/config.js';
+import { wire } from '../lib/wire.js';
 
 const RAW = /^0:[0-9a-f]{64}$/;
 const HEX = (n) => new RegExp(`^[0-9a-f]{${n}}$`);
@@ -43,7 +44,7 @@ async function certHash(signerKey, validUntil, minter) {
 }
 
 /** The admin panel's single endpoint. The platform verifies Telegram's init data, so `ctx.initData.user.id` can not be forged. */
-export default async function (input, ctx) {
+async function handle(input, ctx) {
   const me = ctx.initData.user.id;
   if (!(await isAdminId(me))) throw new EndpointError('forbidden', { code: 'forbidden' });
   const now = Math.floor(Date.now() / 1000);
@@ -380,3 +381,6 @@ export default async function (input, ctx) {
   }
 }
 void ledger;
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));
