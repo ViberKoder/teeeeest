@@ -12,7 +12,9 @@ import { PUBLISHER_SEED } from '../lib/publisherkey.js';
 import { SPEC, getSettings, isAdminId, logAdmin, setSetting, validate } from '../lib/settings.js';
 import { currentRoot } from '../lib/snapshot.js';
 import { computeStats } from '../lib/stats.js';
-import { balanceOf, issued } from '../lib/ledger.js';
+import { balanceOf, creditKind, issued, kindBalances, kindIssued, toKindUnits } from '../lib/ledger.js';
+import { KIND_BY_ID, KINDS } from '../lib/kinds.js';
+import { give, trayOf } from '../lib/tray.js';
 import { chances, getKinds, saveKinds } from '../lib/kinds.js';
 import { completions, listCustom, saveTask } from '../lib/customTasks.js';
 import { TASKS } from '../lib/tasks.js';
@@ -66,6 +68,7 @@ export default async function (input, ctx) {
         stats, banned,
         roots: rootRows.map((r) => ({ seq: r.seq, total: r.total, treeRoot: r.treeRoot, at: r.createdAt })),
         settings: { values: S.raw, spec: SPEC },
+        kinds: { issued: await kindIssued(), caps: { 1: '1000000000000000000', 2: S.kindCap.golden.toString(), 3: S.kindCap.diamond.toString(), 4: S.kindCap.cocoon.toString() } },
         team: [...ADMINS.map((id) => ({ id, root: true })), ...(await db.select().from(admins).all()).map((a) => ({ id: a.tgId, root: false, by: a.addedBy, at: a.at }))],
         chats: await db.select().from(chats).all(),
         posts: (await db.select().from(posts).orderBy(desc(posts.id)).limit(20).all()).map((p) => ({ id: p.id, chatId: p.chatId, username: p.username, messageId: p.messageId, hatches: p.hatches, views: p.views, reactions: p.reactions, active: p.active, at: p.createdAt })),
@@ -128,8 +131,33 @@ export default async function (input, ctx) {
       const recent = await db.all(sql`SELECT kind, amount, ts FROM ledger WHERE tg_id = ${u.tgId} ORDER BY id DESC LIMIT 15`);
       return {
         found: true, tgId: u.tgId, username: u.username, address: u.address, verified: u.verified, locked: u.locked, banned: u.banned, referrer: u.referrer, createdAt: u.createdAt,
-        ledger: await balanceOf(u.tgId), recent: recent.map((r) => ({ kind: r.kind, amount: String(r.amount), at: Number(r.ts) })),
+        ledger: await balanceOf(u.tgId), balances: await kindBalances(u.tgId), tray: await trayOf(u.tgId), recent: recent.map((r) => ({ kind: r.kind, amount: String(r.amount), at: Number(r.ts) })),
       };
+    }
+
+    case 'user.grant': {
+      // hand a player tokens of any kind by hand (a prize, a correction). Counted in the same supply caps; logged.
+      const id = Number(input.tgId);
+      const kind = Number(input.kind ?? 1);
+      if (!Number.isSafeInteger(id) || id <= 0 || !KIND_BY_ID[kind]) fail('bad-input');
+      const v = String(input.amount ?? '');
+      if (!/^\d{1,12}(\.\d{1,9})?$/.test(v)) fail('bad-amount');
+      const amount = toKindUnits(v, kind);
+      if (amount <= 0n) fail('bad-amount');
+      const S = await getSettings();
+      const r = await creditKind({ tgId: id, kind, amount, event: 'admin', ref: `admin:${me}:${now}:${id}:${kind}:${Math.random().toString(36).slice(2, 8)}`, now, cap: kind === 1 ? 0n : S.kindCap[KIND_BY_ID[kind]] });
+      if (r !== 'ok') fail(r);
+      await log('user.grant', `${id} +${v} ${KIND_BY_ID[kind]} ${String(input.note ?? '').slice(0, 80)}`);
+      return { ok: true };
+    }
+    case 'user.tray': {
+      const id = Number(input.tgId);
+      const kind = String(input.kind ?? '');
+      const n = Number(input.n ?? 1);
+      if (!Number.isSafeInteger(id) || id <= 0 || !KINDS.includes(kind) || !Number.isInteger(n) || n < 1 || n > 50) fail('bad-input');
+      await give(id, kind, n);
+      await log('user.tray', `${id} +${n} ${kind}`);
+      return { ok: true };
     }
 
     case 'user.ban': {

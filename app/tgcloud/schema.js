@@ -31,6 +31,8 @@ export const users = table('users', {
   squadAt: integer('squad_at').notNull().default(0),
   // 1 while Telegram reports Premium for this account (refreshed on every contact; sets the 3-egg rewards)
   premium: integer('premium').notNull().default(0),
+  // the egg tray: when the drop timer was last settled (0 = never opened; the first contact fills the starting eggs)
+  trayAt: integer('tray_at').notNull().default(0),
 });
 
 export const hatches = table('hatches', {
@@ -158,7 +160,14 @@ export const eggs = table('eggs', {
   hatched: integer('hatched').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   editedAt: integer('edited_at').notNull().default(0),
-});
+  // the kind (1 egg, 2 golden, 3 diamond, 4 cocoon: the SFT kind ids), whether it was taken out of the sender's tray, and whether it
+  // flew back there unhatched (after `egg_return_after` seconds, or when the sender cancelled the share)
+  kind: integer('kind').notNull().default(1),
+  reserved: integer('reserved').notNull().default(0),
+  returned: integer('returned').notNull().default(0),
+}, (t) => ({
+  bySender: index('idx_eggs_sender').on(t.sender, t.createdAt),
+}));
 
 // Channels and groups where the bot is an administrator (it can publish there).
 export const chats = table('chats', {
@@ -284,6 +293,37 @@ export const customTasks = table('custom_tasks', {
   active: integer('active').notNull().default(1),
   sort: integer('sort').notNull().default(0),
   createdAt: integer('created_at').notNull(),
+});
+
+// ---- egg kinds (SFT): golden, diamond and Cocoon eggs are their own tokens in the Egg SFT-Jetton ----
+// The tray: how many eggs of each kind a player holds to send. Eggs drop in on a timer, the kind rolled by the admin-set odds.
+export const tray = table('tray', {
+  tgId: integer('tg_id').notNull(),
+  kind: integer('kind').notNull(),
+  n: integer('n').notNull().default(0),
+}, (t) => ({
+  once: uniqueIndex('uq_tray').on(t.tgId, t.kind),
+}));
+
+// Earnings in the OTHER kinds (2 golden, 3 diamond, 4 cocoon), in each kind's own units. EGG (kind 1) stays in `ledger`.
+// Same rules as `ledger`: one row per event, `ref` unique, no balance column.
+export const kindLedger = table('kind_ledger', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  tgId: integer('tg_id').notNull(),
+  kind: integer('kind').notNull(),
+  amount: integer('amount').notNull(),
+  event: text('event').notNull(), // inline | sender | task | admin
+  ref: text('ref').notNull(),
+  ts: integer('ts').notNull(),
+}, (t) => ({
+  once: uniqueIndex('uq_kind_ledger_ref').on(t.ref),
+  byUser: index('idx_kind_ledger_user').on(t.tgId, t.kind),
+}));
+
+// Per-kind supply counters: `issued` never passes the kind's cap (the same number as the kind's maxSupply in the minter).
+export const kindSupply = table('kind_supply', {
+  kind: integer('kind').primaryKey(),
+  issued: integer('issued').notNull().default(0),
 });
 
 // Messages the owner sends to every player. Sent in small steps (Telegram allows ~30 messages a second); `cursor` is the
