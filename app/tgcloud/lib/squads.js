@@ -6,6 +6,7 @@ import { db } from 'sdk';
 import { sql } from 'sdk/db';
 import { credit } from './ledger.js';
 import { getSettings } from './settings.js';
+import { displayName, namesHidden } from './profile.js';
 
 /** Ledger kinds that score for a squad and for the leaderboard (playing, not tasks or prizes). */
 export const SCORED = ['post', 'inline', 'sender', 'chsender', 'forward'];
@@ -62,11 +63,12 @@ export async function squadOf(id, week) {
 export async function squadMembers(id, week, limit = 10) {
   if (!id) return [];
   const a = weekStart(week), b = weekEnd(week);
-  const rows = await db.all(sql`SELECT u.tg_id AS id, u.username AS username,
+  const rows = await db.all(sql`SELECT u.tg_id AS id, u.username AS username, u.name AS name, u.photo AS photo,
       CAST(COALESCE(SUM(l.amount), 0) AS TEXT) AS score
     FROM users u LEFT JOIN ledger l ON l.tg_id = u.tg_id AND l.squad = ${id} AND l.ts >= ${a} AND l.ts < ${b} AND l.kind IN ('post', 'inline', 'sender', 'chsender', 'forward')
     WHERE u.squad = ${id} GROUP BY u.tg_id ORDER BY CAST(score AS INTEGER) DESC, u.tg_id LIMIT ${limit}`);
-  return rows.map((r, i) => ({ rank: i + 1, id: Number(r.id), name: r.username ? `@${r.username}` : `Player ${String(r.id).slice(-4)}`, score: String(r.score) }));
+  const hide = await namesHidden();
+  return rows.map((r, i) => ({ rank: i + 1, id: Number(r.id), name: displayName(r, hide), photo: r.photo || null, score: String(r.score) }));
 }
 
 /** Pays the finished week: the top three squads (fixed once, the first time anybody looks), every member who scored for them, in chunks. */
@@ -100,15 +102,16 @@ export async function settleSquads(now) {
 }
 
 /** The players' leaderboard: what each earned by playing, this week or ever. Cached: the top changes slowly. */
-export function leaderboard(scope, now, limit = 50) {
+export async function leaderboard(scope, now, limit = 50) {
   const week = weekOf(now);
-  return cached(`players:${scope}:${week}:${limit}`, 60_000, async () => {
+  const hide = await namesHidden();
+  return cached(`${hide ? 'anon' : 'named'}:players:${scope}:${week}:${limit}`, 60_000, async () => {
     const a = scope === 'all' ? 0 : weekStart(week);
-    const rows = await db.all(sql`SELECT l.tg_id AS id, u.username AS username, u.premium AS premium, CAST(SUM(l.amount) AS TEXT) AS score
+    const rows = await db.all(sql`SELECT l.tg_id AS id, u.username AS username, u.name AS name, u.photo AS photo, u.premium AS premium, CAST(SUM(l.amount) AS TEXT) AS score
       FROM ledger l JOIN users u ON u.tg_id = l.tg_id
       WHERE l.ts >= ${a} AND l.kind IN ('post', 'inline', 'sender', 'chsender', 'forward') AND u.banned = 0
       GROUP BY l.tg_id ORDER BY SUM(l.amount) DESC, l.tg_id LIMIT ${limit}`);
-    return rows.map((r, i) => ({ rank: i + 1, id: Number(r.id), name: r.username ? `@${r.username}` : `Player ${String(r.id).slice(-4)}`, premium: Number(r.premium) === 1, score: String(r.score) }));
+    return rows.map((r, i) => ({ rank: i + 1, id: Number(r.id), name: displayName(r, hide), photo: r.photo || null, premium: Number(r.premium) === 1, score: String(r.score) }));
   });
 }
 

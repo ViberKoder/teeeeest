@@ -49,6 +49,17 @@ export interface LeaderboardReply {
 }
 export interface LookupReply { found: boolean; address?: string | null; ledger?: string; since?: number; entitlement?: Entitlement | null }
 
+export interface SftKind { id: number; key: string; name: string; emoji: string; decimals: number; earned: string }
+export interface SftReply {
+  minter: string | null;
+  certKey: string | null;
+  ready: boolean;
+  reason: string | null;
+  address: string | null;
+  kinds: SftKind[];
+  claim: { minter: string; epoch: number; root: string; amounts: Record<string, string>; payload: string } | null;
+}
+
 export class ApiError extends Error {
   constructor(readonly code: string, readonly status: number) {
     super(code);
@@ -62,6 +73,12 @@ interface Serverless {
 const serverless = (): Serverless | null => (window as unknown as { Telegram?: { WebApp?: { Serverless?: Serverless } } }).Telegram?.WebApp?.Serverless ?? null;
 const useServerless = () => !cfg.apiUrl && Boolean(serverless());
 
+/** The bot sends maps keyed by kind id as { k2: … } (Serverless refuses numeric keys, see tgcloud/lib/wire.js): put them back. */
+export const unwire = (x: unknown): unknown =>
+  Array.isArray(x) ? x.map(unwire)
+  : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [/^k\d+$/.test(k) ? k.slice(1) : k, unwire(v)]))
+  : x;
+
 function viaServerless<T>(name: string, input: object = {}): Promise<T> {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -70,7 +87,7 @@ function viaServerless<T>(name: string, input: object = {}): Promise<T> {
       if (done) return;
       done = true;
       clearTimeout(t);
-      if (!err) return resolve(result as T);
+      if (!err) return resolve(unwire(result) as T);
       const code = err.parameters?.code ?? err.message ?? 'request-failed';
       reject(new ApiError(code, code === 'no-entitlement' ? 404 : err.type === 'ENDPOINT_ERROR' ? 400 : 500));
     });
@@ -125,6 +142,8 @@ export const api = {
   /** public: the same answer any wallet or explorer would get */
   relay: (request: string, publicKey: string) =>
     call<{ ok: true; remaining: number }>('/v1/relay', { method: 'POST', body: JSON.stringify({ request, public_key: publicKey }) }),
+  /** rare eggs as SFT tokens: the minter, the kinds, and the signed claim for this account's wallet */
+  sft: () => call<SftReply>('/v1/sft', { method: 'POST', body: JSON.stringify({ action: 'state' }) }),
   entitlement: (rawAddress: string) => call<Entitlement>(`/v1/entitlement/${encodeURIComponent(rawAddress)}`),
 };
 

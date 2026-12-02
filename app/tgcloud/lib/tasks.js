@@ -59,7 +59,7 @@ export async function runTasks(tgId, now) {
   // our own data first: cheap, and it works without a wallet
   for (const t of list) if (!t.chain && !t.done && played && (await qualifies(t.id, u))) await pay(t);
   // the chain: only for a verified wallet, and only while something is left to prove
-  if (u.verified && u.address && list.some((t) => t.chain && !t.done)) {
+  if (S.minter && u.verified && u.address && list.some((t) => t.chain && !t.done)) {
     try {
       const [c, tr] = list.filter((t) => t.chain);
       if (!c.done && (await jettonBalanceOf(u.address, S.minter)) > 0n) await pay(c);

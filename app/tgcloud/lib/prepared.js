@@ -69,8 +69,8 @@ export async function adoptStep({ username, tgId, newPublicKey, rotationSignatur
 
   if ((await balanceOf(row.address)) < FUND_MIN) {
     if (now - row.fundedAt < RETRY_AFTER) return { status: 'funding' };
-    await db.update(prepared).set({ fundedAt: now }).where(eq(prepared.username, username)).run();
-    await fundWallet(row.address, now);
+    // the bot pays nothing: the TON that travelled with the sender's transfer pays for the hand-over; until it arrives, wait
+    void fundWallet;
     return { status: 'funding' };
   }
   if (now - row.sentAt < RETRY_AFTER) return { status: 'sent' };

@@ -4,9 +4,10 @@ import { squads, users } from '../schema.js';
 import { balanceOf, ensureUser, fmtEgg } from '../lib/ledger.js';
 import { getSettings } from '../lib/settings.js';
 import { COOLDOWN, CREATE_PER_DAY, forgetBoards, LINK, MAX_MEMBERS, NAME, settleSquads, squadBoard, squadMembers, squadOf, weekEnd, weekOf } from '../lib/squads.js';
+import { wire } from '../lib/wire.js';
 
 /** Squads, from inside the app. The platform verifies Telegram's init data, so `ctx.initData.user.id` can not be forged. */
-export default async function (input, ctx) {
+async function handle(input, ctx) {
   const me = ctx.initData.user.id;
   const now = Math.floor(Date.now() / 1000);
   const fail = (c) => { throw new EndpointError(c, { code: c }); };
@@ -85,3 +86,6 @@ export default async function (input, ctx) {
     prizes: S.squadPrize.map((p) => fmtEgg(p)),
   };
 }
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));

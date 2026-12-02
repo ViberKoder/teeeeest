@@ -7,7 +7,9 @@ import { Address, beginCell } from '@ton/core';
 // @ts-expect-error shim
 import { calls, db, resetDb, botState, BOT_ID } from 'sdk';
 // @ts-expect-error plain JS
-import admin from '../tgcloud/endpoints/admin.js';
+import adminRaw from '../tgcloud/endpoints/admin.js';
+import { boundary } from './boundary';
+const admin = (i: any, c: any) => boundary(adminRaw(i, c));
 // @ts-expect-error plain JS
 import tasks from '../tgcloud/endpoints/tasks.js';
 // @ts-expect-error plain JS

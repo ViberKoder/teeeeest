@@ -13,7 +13,7 @@ import "@wrappers/MultiWallet.gen"
 // kinds used in the tests (kind ids are arbitrary uint32; bit 31 = soulbound)
 const EGG = 1
 const GOLD = 2
-const OBSIDIAN = 3
+const DIAMOND = 3
 const COCOON = 4
 const BADGE = 0x80000001
 
@@ -86,7 +86,7 @@ fun registerKind(env: Env, kindId: uint32, maxSupply: coins, decimals: uint8): S
         );
 }
 
-// four kinds like in the game: regular egg, golden, obsidian, cocoon + one soulbound badge
+// four kinds like in the game: regular egg, golden, diamond, cocoon + one soulbound badge
 fun setupEnv(): Env {
     val admin = testing.treasury("admin");
     val cold = keyPairFromSeedNumber(1001);
@@ -103,7 +103,7 @@ fun setupEnv(): Env {
     };
     expect(registerKind(env, EGG, 1000000000 * ONE, 9)).toHaveAllSuccessfulTxs();
     expect(registerKind(env, GOLD, 1000000 * ONE, 9)).toHaveAllSuccessfulTxs();
-    expect(registerKind(env, OBSIDIAN, 0, 9)).toHaveAllSuccessfulTxs();
+    expect(registerKind(env, DIAMOND, 0, 9)).toHaveAllSuccessfulTxs();
     expect(registerKind(env, COCOON, 1000, 0)).toHaveAllSuccessfulTxs();
     expect(registerKind(env, BADGE, 0, 0)).toHaveAllSuccessfulTxs();
     return env;

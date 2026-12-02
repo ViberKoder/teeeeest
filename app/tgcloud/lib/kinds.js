@@ -88,3 +88,37 @@ export async function saveKinds(list, now) {
 
 /** The text form of a kind for a message: the animated custom emoji when it has one (needs parse_mode HTML). */
 export const kindEmojiHtml = (k) => (k.customEmojiId ? `<tg-emoji emoji-id="${k.customEmojiId}">${k.emoji || '🥚'}</tg-emoji>` : k.emoji || '🥚');
+
+// ---- the game's names for the kinds (the eggapp design uses these keys; the ids are the contract's) ----
+export const KINDS = ['egg', 'golden', 'diamond', 'cocoon'];
+export const KIND_ID = { egg: 1, golden: 2, diamond: 3, cocoon: 4 };
+export const KIND_BY_ID = { 1: 'egg', 2: 'golden', 3: 'diamond', 4: 'cocoon' };
+
+/** Text of the message parts that are not set in the panel: what the egg is called and what its Hatch button says. */
+export const KIND_META = {
+  egg: { name: 'Egg', one: 'an egg', emoji: '🥚', hatched: '🐣', button: '🥚 Hatch' },
+  golden: { name: 'Golden egg', one: 'a golden egg', emoji: '🌟', hatched: '🐣', button: '🌟 Hatch the golden egg' },
+  diamond: { name: 'Diamond egg', one: 'a diamond egg', emoji: '💎', hatched: '🐣', button: '💎 Hatch the diamond egg' },
+  cocoon: { name: 'Cocoon egg', one: 'a Cocoon egg', emoji: '🪺', hatched: '🐣', button: '🪺 Hatch the Cocoon egg' },
+};
+
+/** The panel's row for a game kind (weight, emoji, animated emoji id, amount). */
+export const kindRow = (kinds, kind) => kinds.find((k) => k.id === KIND_ID[kind]) ?? DEFAULT_KINDS.find((k) => k.id === KIND_ID[kind]);
+
+/** Rolls the kind of a dropped egg by the panel's weights; returns the game key ('egg' | 'golden' | 'diamond' | 'cocoon'). */
+export function rollGameKind(kinds, rand) {
+  const k = rollKind(kinds.filter((x) => KIND_BY_ID[x.id]), rand === undefined ? undefined : rand);
+  return KIND_BY_ID[k?.id] ?? 'egg';
+}
+
+/**
+ * The message of an egg: a single emoji, so Telegram shows it big, animated when the panel has a custom emoji id for the kind.
+ * Hatched eggs turn into 🐣. Entities, not HTML, so it works in inline results and prepared messages alike.
+ */
+export function eggMessage(kind, kinds, hatched = false) {
+  const row = kindRow(kinds ?? [], kind);
+  if (hatched) return { text: KIND_META[kind]?.hatched ?? '🐣' };
+  const char = row?.emoji || KIND_META[kind]?.emoji || '🥚';
+  if (!row?.customEmojiId) return { text: char };
+  return { text: char, entities: [{ type: 'custom_emoji', offset: 0, length: char.length, custom_emoji_id: String(row.customEmojiId) }] };
+}

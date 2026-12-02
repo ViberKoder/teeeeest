@@ -8,10 +8,11 @@ import { walletAddress, SUBWALLET } from '../lib/wallet.js';
 import { publicKeyOf } from '../lib/chain.js';
 import { invalidate } from '../lib/snapshot.js';
 import { NETWORK } from '../lib/config.js';
+import { wire } from '../lib/wire.js';
 
 // Stores "this wallet is mine" and checks it: the address must be the WalletTg of the given key, and the
 // signature (by that key, for THIS Telegram account) must verify. Only verified wallets enter a published root.
-export default async function (input, ctx) {
+async function handle(input, ctx) {
   const id = ctx.initData.user.id;
   const address = String(input?.address ?? '');
   const key = String(input?.public_key ?? '').toLowerCase();
@@ -39,3 +40,6 @@ export default async function (input, ctx) {
   if (me.address !== address || !me.verified) await invalidate(); // a new wallet link changes who is in the next root
   return { ok: true, address };
 }
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));

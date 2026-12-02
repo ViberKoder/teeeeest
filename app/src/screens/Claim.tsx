@@ -1,7 +1,7 @@
 import { Address } from '@ton/core';
 import { Attach } from '@egg/sdk';
 import { useState } from 'react';
-import { api, apiErrorText } from '../api/server';
+import { apiErrorText } from '../api/server';
 import { loadVerifiedEntitlement } from '../chain/entitlement';
 import { eggClaim } from '../chain/actions';
 import { readEgg } from '../chain/egg';
@@ -35,8 +35,8 @@ export function ClaimPage({ onClose }: { onClose: (hatched?: boolean) => void })
   const [moved, setMoved] = useState(0n);
   if (!provider || !masterAddress) return null;
 
-  // a player who never got TON: the bot pays their first network fee (api.gas), so the button stays enabled inside Telegram
-  const sponsored = data.ton < Attach.claim && api.available();
+  // the bot pays no fees: a player without TON sees how much to add
+  const sponsored = false; // the bot pays no fees: the player needs their own TON
   const lowTon = data.ton < Attach.claim && !sponsored;
   const mode: StickerMode =
     status === 'working' ? { kind: 'loop', from: FRAMES.egg, to: FRAMES.cracked, speed: 1.4 }
@@ -81,7 +81,7 @@ export function ClaimPage({ onClose }: { onClose: (hatched?: boolean) => void })
             : m === 'already-claimed'
               ? 'Everything committed so far is already in your wallet.'
               : e instanceof NeedTonError
-                ? 'Add about 0.1 TON to your wallet to cover the network fee (the bot pays only the first one).'
+                ? 'Add about 0.1 TON to your wallet to cover the network fee.'
                 : /reject|denied|cancel/i.test(m)
                   ? 'The transaction was cancelled.'
                   : apiErrorText(e),

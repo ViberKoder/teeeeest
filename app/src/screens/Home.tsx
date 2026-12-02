@@ -17,9 +17,10 @@ const IntroPage = lazy(() => import('./Intro').then((m) => ({ default: m.IntroPa
 const ReceivePage = lazy(() => import('./Receive').then((m) => ({ default: m.ReceivePage })));
 const SendPage = lazy(() => import('./Send').then((m) => ({ default: m.SendPage })));
 const SquadsPage = lazy(() => import('./Squads').then((m) => ({ default: m.SquadsPage })));
+const RarePage = lazy(() => import('./Rare').then((m) => ({ default: m.RarePage })));
 const SettingsPage = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsPage })));
 
-type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro' | 'squads' | 'leaderboard';
+type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro' | 'squads' | 'leaderboard' | 'rare' | 'rare-send';
 
 const Swap = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -72,7 +73,9 @@ export function Home() {
   });
   // a friend's invitation (t.me/<bot>?startapp=squad_<id>) opens the squads page
   const [joinId] = useState<number | null>(() => squadFromLink());
-  const [open, setOpen] = useState<Open>(prefill ? 'send' : joinId ? 'squads' : w.firstRun ? 'intro' : null);
+  // the game's "Get tokens" / "Send on blockchain" buttons open the rare eggs (SFT) screen: ?wallet=1&sft=1 or &sft=send
+  const [sftLink] = useState(() => new URLSearchParams(location.search).get('sft'));
+  const [open, setOpen] = useState<Open>(prefill ? 'send' : sftLink ? (sftLink === 'send' ? 'rare-send' : 'rare') : joinId ? 'squads' : w.firstRun ? 'intro' : null);
   const [burst, setBurst] = useState(0);
   const { data, provider } = w;
   const D = cfg.token.decimals;
@@ -188,6 +191,10 @@ export function Home() {
       )}
 
       <div className="duo">
+        <button onClick={() => { haptic.tap?.(); setOpen('rare'); }}><span>🌟</span><b>Rare eggs</b><i>Golden, diamond, Cocoon: tokens on-chain</i></button>
+        <button onClick={() => { haptic.tap?.(); setOpen('rare-send'); }}><span>⛓</span><b>Send on blockchain</b><i>Any kind to any TON address</i></button>
+      </div>
+      <div className="duo">
         <button onClick={() => { haptic.tap?.(); sendEggInline('friend'); }}><span>🥚</span><b>Send an egg</b><i>A new friend: you both earn</i></button>
         <button onClick={() => { haptic.tap?.(); sendEggInline('channel'); }}><span>📣</span><b>Egg for a channel</b><i>Every new subscriber earns</i></button>
       </div>
@@ -207,6 +214,7 @@ export function Home() {
       {open === 'squads' && <SquadsPage onClose={close} joinId={joinId} />}
       {open === 'leaderboard' && <SquadsPage onClose={close} startTab="players" />}
       {open === 'settings' && <SettingsPage onClose={close} />}
+      {(open === 'rare' || open === 'rare-send') && <RarePage onClose={close} startSend={open === 'rare-send'} />}
       {open === 'intro' && <IntroPage onClose={close} />}
       </Suspense>
     </div>

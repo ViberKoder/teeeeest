@@ -69,7 +69,7 @@ resetDb();
 
 /** A Bot API that records every call and answers like Telegram would. */
 export const calls: { method: string; args: any }[] = [];
-export const botState: { memberCount: number; members: Record<string, string>; blocked: Set<number> } = { memberCount: 1000, members: {}, blocked: new Set() };
+export const botState: any = { memberCount: 1000, members: {}, blocked: new Set(), stickerSet: null };
 export const BOT_ID = 4242;
 export const api: Record<string, (a?: any) => Promise<any>> = new Proxy({}, {
   get: (_t, method: string) => async (args: any) => {
@@ -79,6 +79,8 @@ export const api: Record<string, (a?: any) => Promise<any>> = new Proxy({}, {
     if (method === 'getChatMember') return { status: botState.members[`${args.chat_id}:${args.user_id}`] ?? 'left', user: { id: args.user_id } };
     if (method === 'getCustomEmojiStickers') return args.custom_emoji_ids.map((id: string) => ({ custom_emoji_id: id, emoji: '🥚', is_animated: true }));
     if (method === 'sendMessage' && botState.blocked.has(Number(args?.chat_id))) throw new Error('Forbidden: bot was blocked by the user');
+    if (method === 'getStickerSet') { if (!botState.stickerSet) throw new Error('STICKERSET_INVALID'); return botState.stickerSet; }
+    if (method === 'savePreparedInlineMessage') return { id: `prep${calls.length}`, expiration_date: 0 };
     if (method === 'sendPhoto' || method === 'sendMessage' || method === 'forwardMessage') return { message_id: 1000 + calls.length, chat: { id: args?.chat_id } };
     return true;
   },

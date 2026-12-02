@@ -74,12 +74,12 @@ get fun `test mint: several kinds land in ONE wallet`() {
     val env = setupEnv();
     val w = mintOk(env, EGG, 150 * ONE, env.alice.address);
     mintOk(env, GOLD, 12 * ONE, env.alice.address);
-    mintOk(env, OBSIDIAN, 3 * ONE, env.alice.address);
+    mintOk(env, DIAMOND, 3 * ONE, env.alice.address);
     mintOk(env, COCOON, 1, env.alice.address);
     mintOk(env, BADGE, 1, env.alice.address);
     expect(kindBalance(w, EGG)).toEqual(150 * ONE);
     expect(kindBalance(w, GOLD)).toEqual(12 * ONE);
-    expect(kindBalance(w, OBSIDIAN)).toEqual(3 * ONE);
+    expect(kindBalance(w, DIAMOND)).toEqual(3 * ONE);
     expect(kindBalance(w, COCOON)).toEqual(1);
     expect(kindBalance(w, BADGE)).toEqual(1);
     expect(kindBalance(w, 99)).toEqual(0);
@@ -820,14 +820,14 @@ get fun `test mint bounce: if the recipient wallet rejects, supply is restored`(
     val env = setupEnv();
     // make the recipient wallet unable to accept: fill it near 2^120 first
     val nearMax = (1 << 120) - 1 - 5;
-    expect(mintKind(env, OBSIDIAN, nearMax, env.alice.address)).toHaveAllSuccessfulTxs();
-    expect(supplyOf(env, OBSIDIAN)).toEqual(nearMax);
+    expect(mintKind(env, DIAMOND, nearMax, env.alice.address)).toHaveAllSuccessfulTxs();
+    expect(supplyOf(env, DIAMOND)).toEqual(nearMax);
     val _res = mintKind(
         env,
-        OBSIDIAN,
+        DIAMOND,
         10,
         env.alice.address,
     );                                                // 2^120 - 1 + 5 : overflows coins in the wallet
-    expect(supplyOf(env, OBSIDIAN)).toEqual(nearMax); // bounce restored the supply
-    expect(kindBalance(walletOf(env, env.alice.address), OBSIDIAN)).toEqual(nearMax);
+    expect(supplyOf(env, DIAMOND)).toEqual(nearMax); // bounce restored the supply
+    expect(kindBalance(walletOf(env, env.alice.address), DIAMOND)).toEqual(nearMax);
 }

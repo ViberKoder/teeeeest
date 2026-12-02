@@ -10,7 +10,10 @@ import { findPost, publishPost } from '../lib/posts.js';
 import { computeStats } from '../lib/stats.js';
 import { esc, isAdmin } from '../lib/telegram.js';
 
-const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: APP_URL + query } }]] });
+// one interface: the wallet lives inside the game (Send / Receive sheets); `w=` tells the game which sheet to open
+const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query ? query + '&w=send' : '?w=recv'}` } }]] });
+// the game is the main screen; the wallet (keys, claims, transfers) is one tap away inside it
+const openGame = (text = '🥚 Play Egg', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query}` } }], [{ text: 'Wallet', web_app: { url: `${APP_URL}game/index.html?w=recv` } }]] });
 const say = (chat_id, text, reply_markup) => api.sendMessage({ chat_id, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
 const USER = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
@@ -65,16 +68,16 @@ export default async function (m) {
     const sq = /^squad_(\d{1,9})$/.exec(p)?.[1];
     if (sq) {
       const row = await db.get(sql`SELECT name FROM squads WHERE id = ${Number(sq)}`);
-      if (row) return say(m.chat.id, `You are invited to the squad <b>${esc(row.name)}</b>. Hatch together: the best squads of the week win EGG.`, openWallet('Open squad', `?squad=${Number(sq)}`));
+      if (row) return say(m.chat.id, `You are invited to the squad <b>${esc(row.name)}</b>. Hatch together: the best squads of the week win EGG.`, openGame('Open squad', `?squad=${Number(sq)}`));
     }
     return say(
       m.chat.id,
-      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• Join or create a <b>squad</b> in the app: the best squads of the week win EGG\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
-      openWallet(),
+      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend: type <code>@' + BOT_USERNAME + '</code> in a chat. Tapping <b>Hatch</b> reveals what is inside: a plain egg, <b>golden</b> 🌟, <b>diamond</b> 💎 or <b>Cocoon</b> 🪺 — you both get it (+3 EGG with Premium). Rare eggs pay their own tokens\n• Friends new to Egg are free. A friend already in Egg uses one egg from your tray, which refills on its own\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• Join or create a <b>squad</b> in the app: the best squads of the week win EGG\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
+      openGame(),
     );
   }
   if (cmd === '/balance' || cmd === '/me') {
-    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nSend a friend an egg: type @${BOT_USERNAME} in any chat.`, openWallet());
+    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nSend a friend an egg: type @${BOT_USERNAME} in any chat.`, openGame());
   }
 
   // ---- admins ----
@@ -82,10 +85,15 @@ export default async function (m) {
   const emojiIds = (m.entities ?? []).filter((e) => e.type === 'custom_emoji').map((e) => e.custom_emoji_id);
   if (m.sticker?.custom_emoji_id) emojiIds.push(m.sticker.custom_emoji_id);
   if (emojiIds.length && (await isAdmin(m.from.id))) {
+    // every received id is also kept (in arrival order) so the kinds can be filled in without copying them by hand
+    const at = Math.floor(Date.now() / 1000);
+    const prev = (await db.get(sql`SELECT value AS v FROM settings WHERE key = 'emoji_inbox'`))?.v;
+    const inbox = [...(prev ? JSON.parse(prev) : []), ...[...new Set(emojiIds)].map((id) => ({ id, at, from: m.from.id }))].slice(-40);
+    await db.run(sql`INSERT INTO settings (key, value, updated_at) VALUES ('emoji_inbox', ${JSON.stringify(inbox)}, ${at}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
     const lines = [...new Set(emojiIds)].map((id) => `<tg-emoji emoji-id="${id}">🥚</tg-emoji> <code>${id}</code>`);
     return say(m.chat.id, `Custom emoji ids (paste into Admin → Eggs):\n${lines.join('\n')}`);
   }
-  if (cmd === '/admin' && (await isAdmin(m.from.id))) return say(m.chat.id, 'Admin panel — token, game settings, posts, players. Every action is logged.', openWallet('Open admin panel', 'admin/'));
+  if (cmd === '/admin' && (await isAdmin(m.from.id))) return say(m.chat.id, 'Admin panel — token, game settings, posts, players. Every action is logged.', { inline_keyboard: [[{ text: 'Open admin panel', web_app: { url: `${APP_URL}admin/` } }]] });
   if (cmd === '/post' && (await isAdmin(m.from.id))) {
     let caption = text.slice(cmd0.length).trim();
     let target = null;

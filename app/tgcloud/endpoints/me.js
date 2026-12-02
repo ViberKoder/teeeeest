@@ -4,8 +4,9 @@ import { users } from '../schema.js';
 import { entitlementFor } from '../lib/snapshot.js';
 import { isAdminId } from '../lib/settings.js';
 import { balanceOf, ensureUser } from '../lib/ledger.js';
+import { wire } from '../lib/wire.js';
 
-export default async function (_input, ctx) {
+async function handle(_input, ctx) {
   const id = ctx.initData.user.id;
   await ensureUser(id, Math.floor(Date.now() / 1000));
   const uname = (ctx.initData.user.username ?? '').toLowerCase();
@@ -25,3 +26,6 @@ export default async function (_input, ctx) {
     sponsored_left: 0,
   };
 }
+
+// maps keyed by kind id cannot cross the Serverless boundary as they are (see lib/wire.js)
+export default async (input, ctx) => wire(await handle(input, ctx));

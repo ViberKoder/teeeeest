@@ -167,6 +167,77 @@ export const verifyCert = (c: HotKeyCert, certKey: Buffer, minter: Address): boo
 export const certCell = (c: HotKeyCert): Cell =>
   beginCell().storeBuffer(Buffer.from(c.signerKey, 'hex'), 32).storeUint(c.validUntil, 32).storeBuffer(Buffer.from(c.signature, 'hex'), 64).endCell();
 
+// ---------------------------------------------------------------- player wallet
+
+export const MultiWalletOp = {
+  transfer: 0x8beb946e,
+  transferBatch: 0x885563ea,
+  burn: 0x036ae470,
+  internalTransfer: 0x0a5cb0d9,
+  notification: 0x6432adfb,
+  excesses: 0xd53276db,
+  claimPayload: 0xf51c6557,
+} as const;
+
+/** Wallets live in their owner's shard: the first SHARD_DEPTH bits of a wallet address are the owner's (sharding.tolk). */
+export const MULTI_SHARD_DEPTH = 8;
+
+/** WalletStorage of a fresh wallet: no balances, an empty claim state. */
+export function multiWalletData(owner: Address, minter: Address, certKey: Buffer): Cell {
+  const claim = beginCell().storeBit(false).storeUint(0, 256).storeUint(0, 32).storeUint(0, 64).endCell();
+  return beginCell().storeAddress(owner).storeAddress(minter).storeBuffer(certKey, 32).storeBit(false).storeRef(claim).endCell();
+}
+
+/** The StateInit (with fixed_prefix_length) and the address of a player's SFT wallet — what the minter's get_wallet_address returns. */
+export function multiWalletStateInit(owner: Address, minter: Address, certKey: Buffer, code: Cell = multiWalletCode()): { init: StateInit; address: Address } {
+  const init: StateInit = { splitDepth: MULTI_SHARD_DEPTH, code, data: multiWalletData(owner, minter, certKey) };
+  const hash = Buffer.from(contractAddress(0, init).hash);
+  const mask = 0xff << (8 - MULTI_SHARD_DEPTH) & 0xff;
+  hash[0] = (owner.hash[0] & mask) | (hash[0] & ~mask & 0xff);
+  return { init, address: new Address(0, hash) };
+}
+
+/** forward payload as TL-B (Either Cell ^Cell): a comment goes inline when it fits, otherwise in a ref */
+function storeForward(b: ReturnType<typeof beginCell>, payload: Cell | null | undefined) {
+  if (!payload) return b.storeBit(false);
+  if (payload.bits.length <= 500 && payload.refs.length === 0) return b.storeBit(false).storeSlice(payload.beginParse());
+  return b.storeBit(true).storeRef(payload);
+}
+
+/** AskToTransfer: one kind to one recipient; `customPayload` (a ClaimPayload) claims everything new inside the same transfer. */
+export const multiTransferBody = (p: {
+  kindId: number; amount: bigint; to: Address; excessesTo: Address | null; customPayload?: Cell | null; forwardTon?: bigint; forwardPayload?: Cell | null; queryId?: bigint;
+}): Cell => {
+  const b = q(beginCell(), MultiWalletOp.transfer, p.queryId).storeUint(p.kindId, 32).storeCoins(p.amount).storeAddress(p.to).storeAddress(p.excessesTo)
+    .storeMaybeRef(p.customPayload ?? null).storeCoins(p.forwardTon ?? 0n);
+  return storeForward(b, p.forwardPayload).endCell();
+};
+
+/** AskToTransferBatch: several kinds to one recipient in one message. */
+export const multiTransferBatchBody = (p: {
+  items: { kindId: number; amount: bigint }[]; to: Address; excessesTo: Address | null; customPayload?: Cell | null; forwardTon?: bigint; forwardPayload?: Cell | null; queryId?: bigint;
+}): Cell => {
+  const items = Dictionary.empty(Dictionary.Keys.Uint(32), Dictionary.Values.BigVarUint(4));
+  for (const it of p.items) items.set(it.kindId, it.amount);
+  const b = q(beginCell(), MultiWalletOp.transferBatch, p.queryId).storeDict(items).storeAddress(p.to).storeAddress(p.excessesTo)
+    .storeMaybeRef(p.customPayload ?? null).storeCoins(p.forwardTon ?? 0n);
+  return storeForward(b, p.forwardPayload).endCell();
+};
+
+/** TON to attach: a plain transfer, and a transfer that first claims (minter round trip). The rest comes back as excesses. */
+export const MULTI_TRANSFER_TON = 50_000_000n; // 0.05 (a plain transfer costs about 0.015)
+export const MULTI_CLAIM_TRANSFER_TON = 100_000_000n; // 0.1 (claim + transfer costs about 0.02; the sandbox accepts 0.05)
+export const multiForwardTon = (comment: boolean) => (comment ? 10_000_000n : 0n);
+
+/** Balances of a player's SFT wallet by kind (get_wallet_data). */
+export function parseMultiBalances(c: Cell | null): Map<number, bigint> {
+  const out = new Map<number, bigint>();
+  if (!c) return out;
+  const d = Dictionary.loadDirect(Dictionary.Keys.Uint(32), Dictionary.Values.BigVarUint(4), c);
+  for (const [k, v] of d) out.set(k, v);
+  return out;
+}
+
 // ---------------------------------------------------------------- readers
 
 /** Runs a get-method of the minter (sandbox, toncenter, ...) and returns its stack. */

@@ -1,12 +1,32 @@
 // A minimal TON cell: builder, representation hash, BoC writer and reader. Only what the publisher needs.
+// Exotic cells (pruned branches and Merkle proofs) are supported far enough to WRITE a Merkle proof into a BoC: their level mask
+// goes into the descriptor. hash() of a cell above a pruned branch is only used to deduplicate inside a BoC, never as an on-chain hash.
 import { concat, sha256 } from './bytes.js';
 
 export class Cell {
-  constructor(bits, refs) {
+  constructor(bits, refs, exotic = false) {
     this.bits = bits; // array of 0/1
     this.refs = refs;
+    this.exotic = exotic;
     this._hash = null;
     this._depth = null;
+  }
+  /** exotic type: 1 pruned branch, 3 Merkle proof (first 8 data bits) */
+  get type() {
+    if (!this.exotic) return 0;
+    let t = 0;
+    for (let i = 0; i < 8; i++) t = t * 2 + this.bits[i];
+    return t;
+  }
+  get levelMask() {
+    if (this._mask !== undefined) return this._mask;
+    let m = 0;
+    if (this.exotic && this.type === 1) for (let i = 8; i < 16; i++) m = m * 2 + this.bits[i];
+    else {
+      for (const r of this.refs) m |= r.levelMask;
+      if (this.exotic && this.type === 3) m >>= 1;
+    }
+    return (this._mask = m);
   }
   get depth() {
     return (this._depth ??= this.refs.length ? 1 + Math.max(...this.refs.map((r) => r.depth)) : 0);
@@ -18,7 +38,7 @@ export class Cell {
     const data = new Uint8Array(full);
     for (let i = 0; i < n; i++) if (this.bits[i]) data[i >> 3] |= 0x80 >> (i & 7);
     if (n % 8) data[full - 1] |= 0x80 >> (n % 8);
-    return { d1: this.refs.length, d2: Math.floor(n / 8) + full, data };
+    return { d1: this.refs.length + (this.exotic ? 8 : 0) + this.levelMask * 32, d2: Math.floor(n / 8) + full, data };
   }
   async hash() {
     if (this._hash) return this._hash;
@@ -59,9 +79,9 @@ export class Builder {
     return this;
   }
   ref(c) { if (this.refs.length >= 4) throw new Error('too many refs'); this.refs.push(c); return this; }
-  build() {
+  build(exotic = false) {
     if (this.bits.length > 1023) throw new Error('cell overflow');
-    return new Cell(this.bits.slice(), this.refs.slice());
+    return new Cell(this.bits.slice(), this.refs.slice(), exotic);
   }
 }
 
@@ -120,7 +140,7 @@ export function fromBoc(u8) {
       while (!((last >> t) & 1)) t++;
       bitLen = (dataLen - 1) * 8 + (7 - t);
     }
-    raw.push({ data, bitLen, refs });
+    raw.push({ data, bitLen, refs, exotic: (d1 & 8) !== 0 });
   }
   const made = new Array(cells);
   const make = (i) => {
@@ -128,7 +148,7 @@ export function fromBoc(u8) {
     const r = raw[i];
     const bits = [];
     for (let k = 0; k < r.bitLen; k++) bits.push((r.data[k >> 3] >> (7 - (k & 7))) & 1);
-    return (made[i] = new Cell(bits, r.refs.map(make)));
+    return (made[i] = new Cell(bits, r.refs.map(make), r.exotic));
   };
   return make(rootIdx[0]);
 }

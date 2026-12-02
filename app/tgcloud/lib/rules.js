@@ -26,3 +26,13 @@ export const channelActivations = (members, max) => Math.max(1, Math.min(Number(
 
 /** A channel egg is open until it has no activations left or its day has passed. */
 export const dropOpen = (d, now) => !d.burst && d.left > 0 && now < d.expiresAt;
+
+/**
+ * A friend egg's hatch under the current rules: ANY player may hatch it. A newcomer (or the one reply egg of a pair) hatches it
+ * for free; anyone else hatches it for one egg out of the SENDER's tray (`spends`), so the tray is the sender's limit only for
+ * eggs that go to players already in Egg.
+ */
+export function hatchRule(p) {
+  const free = Boolean(p.clickerNew || p.isReply);
+  return { ...friendReward({ ...p, isReply: true }), spends: !free };
+}
