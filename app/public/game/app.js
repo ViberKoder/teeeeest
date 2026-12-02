@@ -287,6 +287,10 @@ async function sendLive(k) {
 }
 function openSend() { if (LIVE) { hap.tap(); return sendLive(S.tray[S.sel]); } if (S.eggs <= 0) { toast('No eggs in your tray — a new one arrives soon'); return; } chosen = null; renderChatGrid(); $('#openChat').disabled = true; $('#openChat').textContent = 'Choose a chat'; openSheet('sendSheet'); }
 $('#bSend').addEventListener('click', () => { hap.tap(); openSend(); });
+// rare eggs are tokens of the Egg SFT: the wallet claims them and sends any kind to any TON address (signed by the player's own key)
+const toChain = (mode) => { hap.tap(); if (LIVE) { location.href = '/?wallet=1&sft=' + mode + location.hash; return; } toast(mode === 'send' ? 'Inside Telegram this opens your wallet to send on-chain' : 'Inside Telegram this claims your rare eggs as tokens'); };
+$('#bClaim').addEventListener('click', () => toChain('1'));
+$('#bChain').addEventListener('click', () => toChain('send'));
 $('#fab').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#inlineHint').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#bInvite').addEventListener('click', () => {

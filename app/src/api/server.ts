@@ -49,6 +49,17 @@ export interface LeaderboardReply {
 }
 export interface LookupReply { found: boolean; address?: string | null; ledger?: string; since?: number; entitlement?: Entitlement | null }
 
+export interface SftKind { id: number; key: string; name: string; emoji: string; decimals: number; earned: string }
+export interface SftReply {
+  minter: string | null;
+  certKey: string | null;
+  ready: boolean;
+  reason: string | null;
+  address: string | null;
+  kinds: SftKind[];
+  claim: { minter: string; epoch: number; root: string; amounts: Record<string, string>; payload: string } | null;
+}
+
 export class ApiError extends Error {
   constructor(readonly code: string, readonly status: number) {
     super(code);
@@ -125,6 +136,8 @@ export const api = {
   /** public: the same answer any wallet or explorer would get */
   relay: (request: string, publicKey: string) =>
     call<{ ok: true; remaining: number }>('/v1/relay', { method: 'POST', body: JSON.stringify({ request, public_key: publicKey }) }),
+  /** rare eggs as SFT tokens: the minter, the kinds, and the signed claim for this account's wallet */
+  sft: () => call<SftReply>('/v1/sft', { method: 'POST', body: JSON.stringify({ action: 'state' }) }),
   entitlement: (rawAddress: string) => call<Entitlement>(`/v1/entitlement/${encodeURIComponent(rawAddress)}`),
 };
 

@@ -344,3 +344,15 @@ export const broadcasts = table('broadcasts', {
   createdAt: integer('created_at').notNull(),
   finishedAt: integer('finished_at').notNull().default(0),
 });
+
+// Signed roots of the SFT (multi-jetton) claim tree: rare kinds per verified wallet. `epoch` is what the voucher signs, and a wallet
+// only ever accepts a newer epoch, so roots are numbered and never rewritten. Only the newest keeps its leaf set.
+export const sftRoots = table('sft_roots', {
+  epoch: integer('epoch').primaryKey(),
+  version: text('version').notNull(),
+  minter: text('minter').notNull(),
+  root: text('root').notNull(),
+  signature: text('signature').notNull(),
+  leaves: text('leaves').notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+});

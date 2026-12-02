@@ -36,7 +36,24 @@ rules as the plain egg (a friend new to Egg, or the one reply egg of a pair; a p
 * The Mini App root redirects to `/game/`; the wallet (keys, claims, transfers) opens with `?wallet=1` (the game's balance label,
   the bot's Wallet button) or with a send link.
 
-## Not done yet
-* **Claims of the rare kinds on-chain.** The wallet's claim still builds the EGG token's tree. Golden/diamond/Cocoon balances are in
-  the ledger and shown in the app, but the server side of the SFT claim (a tree of `address -> {kind: cumulative}`, the hot-key
-  voucher and the pruned proof the SFT wallet expects) is the next step.
+## Rare eggs on-chain (SFT claim)
+Golden, diamond and Cocoon are kinds 2, 3 and 4 of the Egg SFT (`multi-jetton/`). The plain EGG stays on its own jetton, so the
+same ledger is never claimable twice.
+
+* **Server** (`app/tgcloud/lib/sft.js`, `lib/sftdict.js`, endpoint `sft`): a TVM dictionary `wallet address (267 bits) ->
+  AirdropLeaf { startFrom, expiredAt, amounts: kind -> cumulative }` built from `kind_ledger` for verified wallets. Its root is signed
+  by the bot's hot key (`PUBLISHER_SEED`) as a voucher `hash(epoch, root, minter)`; the voucher carries the cold key's certificate
+  from the owner panel (`settings.multi_cert`). Roots are numbered (`sft_roots.epoch`) and rebuilt at most every 3 s when the ledger
+  moved. The endpoint returns the ready `ClaimPayload` (voucher + Merkle proof with every other branch pruned) for the caller's own
+  wallet only, and locks that wallet to the account.
+* **Wallet** (`app/src/screens/Rare.tsx`, `chain/sft.ts`): balances per kind read from the player's SFT wallet, **Get tokens**
+  (a transfer of one unit to yourself with the claim attached: everything signed lands in the wallet) and **Send on blockchain**
+  (any kind, any TON address; the claim rides along when something is not credited yet). TonConnect fills the address of the
+  player's external wallet. The game's Nest has both buttons (`?wallet=1&sft=1` / `&sft=send`).
+* **Cost**: 0.1 TON is attached to a claim + transfer and 0.05 to a plain transfer; about 0.02 is spent, the rest comes back.
+* **Tests** (`app/tests/sft.test.ts`): the plain-JS dictionary has the same hash as @ton/core's, and the payload served by the bot is
+  accepted by the compiled contracts in the sandbox (claim to self, claim inside a transfer to a friend, a new epoch claiming only
+  the new part, batch transfers, nothing served without a certificate).
+
+What the owner does once (testnet first): deploy the SFT minter from the panel, register kinds 2-4 with the same caps as the
+panel's `cap_*` settings, and sign the certificate for the bot's key with the cold key. Until then the app shows why claims wait.
