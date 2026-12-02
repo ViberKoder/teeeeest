@@ -1,4 +1,5 @@
 import { mnemonicNew, mnemonicToPrivateKey, mnemonicValidate } from '@ton/crypto';
+import { cfg } from '../config';
 import { cloud } from '../lib/tg';
 
 /**
@@ -18,7 +19,20 @@ const MARK = 'egg.wallet.v1';
 export interface Marker {
   address: string;
   backup: boolean;
+  /** the network the address is on (the same phrase gives another address on the other network); missing = testnet, from before */
+  net?: 'mainnet' | 'testnet';
 }
+
+/** A marker of the other network says nothing about the wallet here (its address and its account belong to that network). */
+const parseMarker = (raw: string | null): Marker | null => {
+  if (!raw) return null;
+  try {
+    const m = JSON.parse(raw) as Marker;
+    return (m.net ?? 'testnet') === cfg.network ? m : null;
+  } catch {
+    return null;
+  }
+};
 
 const dev = {
   get: (k: string) => {
@@ -70,28 +84,20 @@ export const keyStore = {
       return { kind: 'ready', words: fromCloud };
     }
     const marker = await keyStore.marker();
-    if (marker) return { kind: 'needs-phrase', marker };
-    if (!asked.ok && cloud.available()) return { kind: 'unknown' };
+    // only a wallet whose backup was really switched off asks for the phrase; a backup that could not be read (or went missing)
+    // is "unknown": the boot asks the server, which knows whether this account already has a wallet
+    if (marker && !marker.backup) return { kind: 'needs-phrase', marker };
+    if (marker || (!asked.ok && cloud.available())) return { kind: 'unknown' };
     return { kind: 'none' };
   },
 
   /** The wallet address this device last saved (synchronous, no network): it differs from the address derived from the phrase after a key change. */
   localMarker(): Marker | null {
-    try {
-      const raw = dev.get(MARK);
-      return raw ? (JSON.parse(raw) as Marker) : null;
-    } catch {
-      return null;
-    }
+    return parseMarker(dev.get(MARK));
   },
 
   async marker(): Promise<Marker | null> {
-    const raw = (await cloud.get(MARK)) ?? dev.get(MARK);
-    try {
-      return raw ? (JSON.parse(raw) as Marker) : null;
-    } catch {
-      return null;
-    }
+    return parseMarker(await cloud.get(MARK)) ?? parseMarker(dev.get(MARK));
   },
 
   /** A fresh wallet: new phrase, backed up to the Telegram account unless told otherwise. */
@@ -110,7 +116,7 @@ export const keyStore = {
 
   async save(words: string[], address: string, backup: boolean) {
     dev.set(KEY, JSON.stringify({ words }));
-    const mark = JSON.stringify({ address, backup } satisfies Marker);
+    const mark = JSON.stringify({ address, backup, net: cfg.network } satisfies Marker);
     dev.set(MARK, mark);
     await cloud.set(MARK, mark);
     if (backup) await cloud.set(KEY, JSON.stringify({ words }));
