@@ -7,6 +7,7 @@ import { users } from '../schema.js';
 import { hasSentJetton, jettonBalanceOf } from './chain.js';
 import { credit } from './ledger.js';
 import { getSettings } from './settings.js';
+import { customTaskList } from './customTasks.js';
 
 const count = async (q) => Number((await db.get(q))?.n ?? 0);
 
@@ -37,6 +38,9 @@ async function qualifies(task, u) {
   }
 }
 
+/** True once the player earned something by playing (hatching, eggs, forwards): tasks never pay an account made only for them. */
+export const hasPlayed = async (tgId) => (await count(sql`SELECT COUNT(*) AS n FROM ledger WHERE tg_id = ${tgId} AND kind IN ('post', 'inline', 'sender', 'chsender', 'forward')`)) > 0;
+
 /** State of the tasks for a player; checks the ones not done yet and pays what is newly proven. */
 export async function runTasks(tgId, now) {
   const S = await getSettings();
@@ -44,8 +48,10 @@ export async function runTasks(tgId, now) {
   const list = [];
   for (const id of Object.keys(TASKS)) list.push({ id, ...TASKS[id], done: await done(tgId, id), reward: S.tasks[id].toString() });
   const out = { list, claim: list[0].done, transfer: list[1].done, reward: { claim: S.tasks.claim.toString(), transfer: S.tasks.transfer.toString() } };
+  // the owner's own tasks (link / channel / code, added in the panel): checked one by one when the player taps them
+  out.custom = await customTaskList(tgId);
   if (!u || u.banned) return out;
-  const played = (await count(sql`SELECT COUNT(*) AS n FROM ledger WHERE tg_id = ${tgId} AND kind IN ('post', 'inline', 'sender', 'chsender', 'forward')`)) > 0;
+  const played = await hasPlayed(tgId);
   const pay = async (t) => {
     if (t.done) return;
     if ((await credit({ tgId, amount: S.tasks[t.id], kind: 'task', ref: `task:${t.id}:${tgId}`, now })) !== 'banned') t.done = true;

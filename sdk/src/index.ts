@@ -6,3 +6,4 @@ export * from './entitlement';
 export * from './artifacts';
 export * from './tgwallet';
 export * from './launch';
+export * from './multi';
