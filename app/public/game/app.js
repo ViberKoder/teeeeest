@@ -974,7 +974,7 @@ function pendings() {
   return out;
 }
 const WERR = {
-  'need-ton': 'Your wallet needs a little TON for the network fee (about 0.05–0.1 TON, most of it comes back).',
+  'need-ton': 'Not enough TON for the network fee. Add about 0.1 TON to your wallet (Receive → copy your address); most of it comes back.',
   insufficient: 'More than you have.', 'bad-amount': 'Enter an amount.', 'bad-address': 'That is not a TON address or @username.',
   self: 'That is your own wallet.', 'testnet-address': 'This is a testnet address.', 'username-needs-telegram': 'Sending to a @username works inside Telegram.',
   'wallet-not-ready': 'Your wallet is still starting, try again in a moment.', 'sft-unavailable': 'Rare eggs are not on the blockchain yet.',
@@ -1132,7 +1132,8 @@ function initTG() {
   document.body.classList.add('tg', 'panel-hidden');
   try { TG.ready(); TG.expand(); } catch (_) {}
   try { TG.disableVerticalSwipes && TG.disableVerticalSwipes(); } catch (_) {}
-  try { TG.isVersionAtLeast('8.0') && TG.requestFullscreen(); } catch (_) {}
+  // fullscreen only on phones: on a computer it would stretch the app over the whole screen
+  try { const mobile = /^(android|ios)$/.test(TG.platform || ''); mobile && TG.isVersionAtLeast('8.0') && TG.requestFullscreen(); } catch (_) {}
   const apply = () => { const dark = TG.colorScheme !== 'light'; setTheme(dark); const c = dark ? '#000000' : '#efeff4'; try { TG.setHeaderColor(c); TG.setBackgroundColor(c); TG.setBottomBarColor && TG.setBottomBarColor(c); } catch (_) {} };
   apply(); TG.onEvent('themeChanged', apply);
   ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'].forEach(ev => { try { TG.onEvent(ev, tgInsets); } catch (_) {} });
@@ -1216,5 +1217,5 @@ renderMe(); roll($('#balV'), fmt(S.bal)); renderMeta(); renderTray(); renderInli
 $('#iBal').value = S.bal;
 fit(); placeTab();
 document.fonts && document.fonts.ready.then(() => { placeTab(); });
-{ const b = document.getElementById('boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }
+{ const b = document.getElementById('boot'); const t0 = window.__bootAt || 0; if (b) setTimeout(() => { b.classList.add('gone'); setTimeout(() => b.remove(), 500); }, Math.max(0, 900 - (performance.now() - t0))); }
 })();

@@ -1,18 +1,9 @@
-import { api } from '../api/server';
-import { ton } from './client';
 import type { WalletProvider } from '../provider/types';
 
 /**
- * A player with no TON asks the bot to pay their first network fee (once per account). Resolves true once the TON has arrived,
- * so the caller can simply try again.
+ * The bot does not pay network fees (owner's decision): a player pays their own from TON in their wallet. Kept as a stub so the
+ * callers stay simple; it always answers "no help", and the caller shows how much TON is needed.
  */
-export async function askForGas(provider: WalletProvider, need = 90_000_000n): Promise<boolean> {
-  if (!api.available()) return false;
-  const r = await api.gas().catch(() => null);
-  if (!r) return false;
-  for (let i = 0; i < 20; i++) {
-    if ((await ton().getBalance(provider.address).catch(() => 0n)) >= need) return true;
-    await new Promise((res) => setTimeout(res, 2500));
-  }
+export async function askForGas(_provider: WalletProvider, _need = 0n): Promise<boolean> {
   return false;
 }

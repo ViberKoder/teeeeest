@@ -70,9 +70,10 @@ export const spendable = (s: SftState, kind: number) => (s.balances.get(kind) ??
  * One kind to one address. When something signed is not credited yet, the claim rides along (customPayload) and the contract
  * credits it before the transfer, in the same request.
  */
-export function sftTransfer(p: { s: SftState; owner: Address; kind: number; amount: bigint; to: Address; comment?: string }): OutMessage[] {
+export function sftTransfer(p: { s: SftState; owner: Address; kind: number; amount: bigint; to: Address; comment?: string; forwardTon?: bigint }): OutMessage[] {
   const claim = p.s.unclaimed.size > 0 && p.s.reply.claim ? Cell.fromBase64(p.s.reply.claim.payload) : null;
-  const forwardTon = p.comment ? 10_000_000n : 0n;
+  // a wallet prepared for a @username gets a little TON along, so its owner can take it over on the first visit
+  const forwardTon = p.forwardTon ?? (p.comment ? 10_000_000n : 0n);
   return [{
     to: p.s.wallet,
     value: (claim ? MULTI_CLAIM_TRANSFER_TON : MULTI_TRANSFER_TON) + forwardTon,

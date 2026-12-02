@@ -121,7 +121,7 @@ function Bridge({ host }: { host: HTMLElement }) {
     return { address: p.address.toRawString(), friendly: friendly(p.address), label: friendly(p.address), prepared: false };
   };
 
-  /** Sends with the TON check: a new player's first network fee is paid by the bot, then the same request goes again. */
+  /** Sends; a wallet without enough TON for the fee answers need-ton (the player tops up from Receive: the bot pays no fees). */
   const withGas = async (need: bigint, f: () => Promise<void>, retried = false): Promise<void> => {
     const p = provider();
     try {
@@ -169,7 +169,7 @@ function Bridge({ host }: { host: HTMLElement }) {
       const amount = parseUnits(p.amount, k.decimals);
       if (!amount || amount <= 0n) throw new Error('bad-amount');
       if (amount > spendable(s, k.id)) throw new Error('insufficient');
-      await withGas(s.unclaimed.size ? TON_FOR_CLAIM : TON_FOR_TRANSFER, () => prov.send(sftTransfer({ s, owner: prov.address, kind: k.id, amount, to, comment: note })));
+      await withGas(s.unclaimed.size ? TON_FOR_CLAIM : TON_FOR_TRANSFER, () => prov.send(sftTransfer({ s, owner: prov.address, kind: k.id, amount, to, comment: note, forwardTon: dest.prepared ? USERNAME_EGG_FORWARD : undefined })));
     }
     setTimeout(() => { void ref.current.w.refresh(); void loadSft(); }, 6000);
     return { to: dest };

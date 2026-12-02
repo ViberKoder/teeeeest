@@ -25,9 +25,9 @@ export const SPEC = {
   channel_fallback: { label: 'Activations of a channel egg when the bot is not an admin there', unit: 'times', min: 1, max: 100000, def: '100', integer: true, group: 'Channel eggs' },
   channel_max: { label: 'Most activations one channel egg can have', unit: 'times', min: 1, max: 10000000, def: '1000000', integer: true, group: 'Channel eggs' },
   channel_sender_daily: { label: 'Most a sender earns per day from channel eggs', unit: 'EGG', min: 1, max: 10000000, def: '5000', group: 'Channel eggs', hint: 'anti-abuse: new accounts brought by one sender in one day' },
-  gas_amount: { label: 'First network fee paid by the bot', unit: 'TON', min: 0, max: 1, def: '0.1', group: 'Bot-paid fees' },
-  gas_min_earned: { label: 'Earned before the bot pays the fee', unit: 'EGG', min: 0, max: 1000, def: '3', group: 'Bot-paid fees' },
-  gas_daily_budget: { label: 'Accounts helped per day', unit: 'accounts', min: 0, max: 100000, def: '50', integer: true, group: 'Bot-paid fees' },
+  gas_amount: { label: 'First network fee paid by the bot', unit: 'TON', min: 0, max: 1, def: '0.1', group: 'Bot-paid fees (switched off: players pay their own)' },
+  gas_min_earned: { label: 'Earned before the bot pays the fee', unit: 'EGG', min: 0, max: 1000, def: '3', group: 'Bot-paid fees (switched off: players pay their own)' },
+  gas_daily_budget: { label: 'Accounts helped per day', unit: 'accounts', min: 0, max: 100000, def: '50', integer: true, group: 'Bot-paid fees (switched off: players pay their own)' },
   // ---- egg kinds: golden, diamond and Cocoon eggs pay their OWN token (a kind of the Egg SFT-Jetton), not EGG. How often each
   //      drops, its emoji and how much one hatch pays are set in Admin → Eggs (table egg_kinds, lib/kinds.js) ----
   cap_golden: { label: 'Golden egg: total supply cap', unit: 'GOLD', min: 0, max: 1000000000, def: '10000000', group: 'Egg kinds', hint: 'Keep equal to maxSupply of kind 2 in the SFT minter.' },
