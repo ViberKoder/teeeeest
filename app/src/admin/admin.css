@@ -67,3 +67,45 @@ hr { border: 0; border-top: 1px solid var(--separator); margin: 16px 0; }
   .adm main { padding: 16px 14px 80px; }
   .grid2, .form2 { grid-template-columns: 1fr; }
 }
+
+/* ---- owner sections ---- */
+.adm nav button.sep { margin-top: 10px; border-top: 1px solid var(--separator); border-radius: 0 0 10px 10px; padding-top: 14px; }
+.signer { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--separator); }
+.signer > div { display: grid; gap: 2px; font-size: 13px; flex: 1 1 220px; min-width: 0; }
+.signer .mono { word-break: break-all; }
+.signer .net { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--fill); text-transform: uppercase; }
+.signer .net.main { background: var(--danger); color: #fff; }
+.bar { height: 8px; border-radius: 99px; background: var(--fill); overflow: hidden; min-width: 60px; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand-1), var(--brand-2)); border-radius: inherit; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 6px 0 12px; line-height: 1.4; }
+.check input { margin-top: 3px; }
+.danger-zone { border-color: color-mix(in srgb, var(--danger) 45%, var(--separator)); }
+.revoke { max-width: 720px; }
+.consequences { margin: 0 0 14px; padding-left: 20px; line-height: 1.55; font-size: 14px; }
+.consequences li::marker { color: var(--danger); }
+.ok-list li::marker { color: var(--good); }
+.seed { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: var(--bg); word-break: break-all; user-select: all; font-size: 14px; }
+table input { width: 100%; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--separator); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+table input.mini { width: 72px; }
+table input + input { margin-top: 4px; }
+table input[type='checkbox'] { width: auto; }
+table input.dirty { border-color: var(--brand-3); }
+.kinds td { vertical-align: top; }
+.nowrap { white-space: nowrap; }
+td .abtn { padding: 7px 11px; font-size: 13px; }
+td.clip { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spark { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 120px; padding-top: 16px; }
+.spark i { flex: 1; background: linear-gradient(180deg, var(--brand-2), var(--brand-1)); border-radius: 3px 3px 0 0; min-width: 3px; }
+.sparkmax { position: absolute; top: 0; right: 0; font-size: 11px; color: var(--hint); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { padding: 5px 10px; border-radius: 99px; background: var(--fill); font-size: 13px; }
+.card { min-width: 0; overflow-x: auto; }
+.adm main { min-width: 0; }
+@media (max-width: 860px) {
+  .adm { grid-template-columns: minmax(0, 1fr); }
+  .adm aside { min-width: 0; }
+  .adm nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .adm nav button { flex: 0 0 auto; }
+  .adm nav button.sep { margin-top: 0; border-top: 0; border-left: 1px solid var(--separator); border-radius: 0 10px 10px 0; padding-top: 10px; }
+  .adm h1 { font-size: 24px; }
+}

@@ -249,3 +249,58 @@ export const supply = table('supply', {
   id: integer('id').primaryKey(),
   issued: integer('issued').notNull().default(0),
 });
+
+// ---- the owner's control panel ----
+// Kinds of eggs (egg, golden, diamond, cocoon): how often each one drops and what it looks like. `id` is the kind id in the
+// SFT-Jetton contract (multi-jetton/). Missing rows fall back to the defaults in lib/kinds.js.
+export const eggKinds = table('egg_kinds', {
+  id: integer('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  emoji: text('emoji').notNull().default(''),
+  // id of a Telegram custom (animated) emoji; the bot sends it in messages and inline results
+  customEmojiId: text('custom_emoji_id').notNull().default(''),
+  // relative chance of dropping (any scale: the chance is weight / sum of the enabled weights)
+  weight: integer('weight').notNull().default(0),
+  // how many units of this kind one drop gives, as a decimal string ("1", "0.5")
+  amount: text('amount').notNull().default('1'),
+  enabled: integer('enabled').notNull().default(1),
+  sort: integer('sort').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+});
+
+// Tasks the owner adds from the panel (the built-in ones live in lib/tasks.js). Paid once per player: ledger ref `task:ct<id>:<tg>`.
+export const customTasks = table('custom_tasks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  type: text('type').notNull(), // link | channel | code
+  title: text('title').notNull(),
+  hint: text('hint').notNull().default(''),
+  url: text('url').notNull().default(''),
+  // channel tasks: @username or numeric id of the channel the player must join (the bot must be an administrator there)
+  chat: text('chat').notNull().default(''),
+  // code tasks: the secret word (compared without case and spaces)
+  code: text('code').notNull().default(''),
+  reward: text('reward').notNull().default('0'), // EGG units
+  active: integer('active').notNull().default(1),
+  sort: integer('sort').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+});
+
+// Messages the owner sends to every player. Sent in small steps (Telegram allows ~30 messages a second); `cursor` is the
+// last Telegram id reached, so a step that is retried never sends twice, and `lockUntil` keeps two panels from sending at once.
+export const broadcasts = table('broadcasts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  text: text('text').notNull(),
+  buttonText: text('button_text').notNull().default(''),
+  buttonUrl: text('button_url').notNull().default(''),
+  audience: text('audience').notNull().default('all'), // all | wallet | squad | premium
+  status: text('status').notNull().default('ready'), // ready | running | paused | done
+  cursor: integer('cursor').notNull().default(0),
+  sent: integer('sent').notNull().default(0),
+  failed: integer('failed').notNull().default(0),
+  total: integer('total').notNull().default(0),
+  lockUntil: integer('lock_until').notNull().default(0),
+  createdBy: integer('created_by').notNull(),
+  createdAt: integer('created_at').notNull(),
+  finishedAt: integer('finished_at').notNull().default(0),
+});

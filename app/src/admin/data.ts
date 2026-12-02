@@ -4,7 +4,10 @@ import { tonapiFetch } from '../chain/tonapi';
 import { cfg } from '../config';
 
 export interface Overview {
-  me: number; network: string; bot: string; minter: string; vault: string;
+  me: number; owner: boolean; network: string;
+  /** the SFT-Jetton the panel manages and the hot-key certificate stored for it */
+  multi: { minter: string; cert: { signerKey: string; validUntil: number; signature: string; certKey: string; at: number } | null };
+  kindIds: number[]; kindNames: Record<number, string>; bot: string; minter: string; vault: string;
   health: { chain: boolean; vault: string | number };
   publisherKey: string;
   stats: { users: number; wallets: number; promised: string; events: number; posts: number; views: number; eggs: number; today: string; newUsersToday: number; hatchesLastHour: number; reactions: number };

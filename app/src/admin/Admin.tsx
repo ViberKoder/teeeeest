@@ -16,6 +16,8 @@ import { NeedTonError } from '../provider/tg';
 import { useWallet } from '../state/wallet';
 import { useToast } from '../ui/toast';
 import { Overview, readToken, TokenInfo } from './data';
+import { BroadcastTab, EggsTab, SquadsTab, StatsTab, TasksTab } from './owner';
+import { SftTab } from './sft';
 
 const egg = (v: bigint, f = 2) => formatUnits(v, 9, f);
 const ago = (t: number) => {
@@ -23,8 +25,14 @@ const ago = (t: number) => {
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
 };
 const errText = (e: unknown) => (e instanceof ApiError ? e.code.replace(/-/g, ' ') : e instanceof NeedTonError ? 'Your wallet needs a little TON for the network fee' : e instanceof Error ? e.message : 'failed');
-const TABS = ['Overview', 'Token', 'Game', 'Posts', 'Players', 'Team', 'Log'] as const;
-type Tab = (typeof TABS)[number];
+// owner sections first (root admins only), then the day-to-day ones the team shares
+const OWNER_TABS = ['Sft', 'Eggs', 'Tasks', 'Squads', 'Broadcast', 'Stats'] as const;
+const TEAM_TABS = ['Overview', 'Game', 'Posts', 'Players', 'Token', 'Team', 'Log'] as const;
+type Tab = (typeof OWNER_TABS)[number] | (typeof TEAM_TABS)[number];
+const LABEL: Record<Tab, string> = {
+  Sft: 'Токен SFT', Eggs: 'Яйца', Tasks: 'Задания', Squads: 'Сквады', Broadcast: 'Рассылка', Stats: 'Статистика',
+  Overview: 'Обзор', Game: 'Награды и лимиты', Posts: 'Посты', Players: 'Игроки', Token: 'Старый токен EGG', Team: 'Команда', Log: 'Журнал',
+};
 
 function Card({ title, children, right }: { title?: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
@@ -50,6 +58,8 @@ export function Admin() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [denied, setDenied] = useState(false);
   const [tab, setTab] = useState<Tab>('Overview');
+  const tabs: Tab[] = ov?.owner ? [...OWNER_TABS, ...TEAM_TABS] : [...TEAM_TABS];
+  useEffect(() => { if (ov?.owner && tab === 'Overview') setTab('Sft'); /* the owner lands on the token */ }, [ov?.owner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     try {
@@ -61,26 +71,32 @@ export function Admin() {
   }, [toast]);
   useEffect(() => { if (api.available()) void load(); }, [load]);
 
-  if (!api.available()) return <div className="gate"><h1>Hatch Admin</h1><p>Open this page from the bot: send <code>/admin</code> to the bot.</p></div>;
-  if (denied) return <div className="gate"><h1>Admins only</h1><p>This Telegram account is not an admin of the project.</p></div>;
-  if (w.phase !== 'ready') return <div className="gate"><h1>Hatch Admin</h1><p>{w.phase === 'boot' || w.phase === 'adopting' ? 'Opening your wallet…' : 'Open the wallet first (it holds the key that signs token operations).'}</p></div>;
-  if (!ov) return <div className="gate"><h1>Hatch Admin</h1><p>Loading…</p></div>;
+  if (!api.available()) return <div className="gate"><h1>Egg · панель</h1><p>Откройте панель из бота: отправьте боту <code>/admin</code>.</p></div>;
+  if (denied) return <div className="gate"><h1>Только для владельца</h1><p>Этот аккаунт Telegram не админ проекта.</p></div>;
+  if (!ov) return <div className="gate"><h1>Egg · панель</h1><p>Загрузка…</p></div>;
+  const appWallet = w.phase === 'ready' && w.provider ? w.provider : null;
 
   return (
     <div className="adm">
       <aside>
-        <div className="brand"><span>🥚</span><b>Hatch Admin</b></div>
-        <nav>{TABS.map((t) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</nav>
+        <div className="brand"><span>🥚</span><b>Egg · панель</b></div>
+        <nav>{tabs.map((t, i) => <button key={t} className={`${tab === t ? 'on' : ''} ${ov.owner && i === OWNER_TABS.length ? 'sep' : ''}`} onClick={() => setTab(t)}>{LABEL[t]}</button>)}</nav>
         <div className="me">
-          <span>You</span><b>{ov.me}</b>
-          <span>Wallet</span><b className="mono">{w.provider!.address.toString({ bounceable: false, testOnly: ov.network === 'testnet' }).slice(0, 8)}…</b>
-          <span>TON</span><b>{formatUnits(w.data.ton, 9, 3)}</b>
-          <a href="/" className="lnk">Wallet</a><a href="/explorer/" className="lnk">Explorer</a>
+          <span>Вы</span><b>{ov.me}{ov.owner ? ' · владелец' : ''}</b>
+          {appWallet && <><span>Кошелёк</span><b className="mono">{appWallet.address.toString({ bounceable: false, testOnly: ov.network === 'testnet' }).slice(0, 8)}…</b><span>TON</span><b>{formatUnits(w.data.ton, 9, 3)}</b></>}
+          <span>Сеть</span><b>{ov.network}</b>
+          <a href="/" className="lnk">Кошелёк</a><a href="/explorer/" className="lnk">Эксплорер</a>
         </div>
       </aside>
       <main>
+        {tab === 'Sft' && <SftTab ov={ov} reload={load} />}
+        {tab === 'Eggs' && <EggsTab />}
+        {tab === 'Tasks' && <TasksTab ov={ov} reload={load} />}
+        {tab === 'Squads' && <SquadsTab ov={ov} />}
+        {tab === 'Broadcast' && <BroadcastTab />}
+        {tab === 'Stats' && <StatsTab />}
         {tab === 'Overview' && <OverviewTab ov={ov} reload={load} />}
-        {tab === 'Token' && <TokenTab ov={ov} reload={load} />}
+        {tab === 'Token' && (appWallet ? <TokenTab ov={ov} reload={load} /> : <div className="gate"><p>Старый токен EGG подписывается кошельком приложения: откройте кошелёк в боте.</p></div>)}
         {tab === 'Game' && <GameTab ov={ov} reload={load} />}
         {tab === 'Posts' && <PostsTab ov={ov} reload={load} />}
         {tab === 'Players' && <PlayersTab />}

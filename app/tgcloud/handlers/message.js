@@ -78,6 +78,13 @@ export default async function (m) {
   }
 
   // ---- admins ----
+  // an admin sends custom (animated) emoji: the bot answers with their ids, for the egg kinds in the panel
+  const emojiIds = (m.entities ?? []).filter((e) => e.type === 'custom_emoji').map((e) => e.custom_emoji_id);
+  if (m.sticker?.custom_emoji_id) emojiIds.push(m.sticker.custom_emoji_id);
+  if (emojiIds.length && (await isAdmin(m.from.id))) {
+    const lines = [...new Set(emojiIds)].map((id) => `<tg-emoji emoji-id="${id}">🥚</tg-emoji> <code>${id}</code>`);
+    return say(m.chat.id, `Custom emoji ids (paste into Admin → Eggs):\n${lines.join('\n')}`);
+  }
   if (cmd === '/admin' && (await isAdmin(m.from.id))) return say(m.chat.id, 'Admin panel — token, game settings, posts, players. Every action is logged.', openWallet('Open admin panel', 'admin/'));
   if (cmd === '/post' && (await isAdmin(m.from.id))) {
     let caption = text.slice(cmd0.length).trim();
