@@ -198,3 +198,146 @@ describe('1 billion limit', () => {
     expect(await bal(6001)).toBe(2n * E);
   });
 });
+
+// ---------------------------------------------------------------- squads, tasks, leaderboard
+// @ts-expect-error plain JS
+import squadEp from '../tgcloud/endpoints/squad.js';
+// @ts-expect-error plain JS
+import boardEp from '../tgcloud/endpoints/leaderboard.js';
+// @ts-expect-error plain JS
+import tasksEp from '../tgcloud/endpoints/tasks.js';
+// @ts-expect-error plain JS
+import { forgetBoards, settleSquads, weekOf } from '../tgcloud/lib/squads.js';
+
+const ctx = (u: any) => ({ initData: { user: u } });
+const sq = (u: any, input: any) => squadEp(input, ctx(u));
+const code = async (p: Promise<any>) => p.then(() => 'ok', (e: any) => e?.code ?? e?.message);
+const hatch = async (id: number, msg: any) => tap(user(id), 'h', { message: msg });
+
+describe('squads', () => {
+  beforeEach(() => forgetBoards());
+
+  it('needs a first hatch to create; scores only what members earn while inside; frees the name when empty', async () => {
+    const msg = await channelWithPost();
+    const a = user(7001), b = user(7002);
+    expect(await code(sq(a, { action: 'create', name: 'Golden Yolks' }))).toBe('hatch-first');
+    await hatch(7001, msg); // earned BEFORE the squad existed: does not count for it
+    const made = await sq(a, { action: 'create', name: 'Golden Yolks' });
+    expect(made.me.name).toBe('Golden Yolks');
+    await hatch(7002, msg);
+    expect(await code(sq(b, { action: 'create', name: 'golden yolks' }))).toBe('name-taken');
+    await sq(b, { action: 'join', id: made.me.id });
+    clock += 86400; // next day: both hatch inside the squad
+    await hatch(7001, msg); await hatch(7002, msg);
+    const st = await sq(a, { action: 'state' });
+    expect(st.me.members).toBe(2);
+    expect(BigInt(st.me.score)).toBe(2n * E);
+    expect(st.members.map((m: any) => m.id).sort()).toEqual([7001, 7002]);
+    expect(st.board[0].id).toBe(made.me.id);
+    // leaving needs a day; the last one out deletes the squad and frees its name
+    await sq(b, { action: 'leave' });
+    await sq(a, { action: 'leave' });
+    expect((await sq(a, { action: 'find', q: 'golden' })).found).toEqual([]);
+  });
+
+  it('validates names and links, and the squad cooldown', async () => {
+    const msg = await channelWithPost();
+    await hatch(7010, msg);
+    expect(await code(sq(user(7010), { action: 'create', name: '!!' }))).toBe('bad-name');
+    expect(await code(sq(user(7010), { action: 'create', name: 'Fine Name', link: 'http://evil' }))).toBe('bad-link');
+    const m = await sq(user(7010), { action: 'create', name: 'Fine Name', link: 'https://t.me/finechat' });
+    expect(await code(sq(user(7010), { action: 'join', id: m.me.id + 1 }))).toBe('cooldown');
+  });
+
+  it('pays the best three squads of a finished week to every member who scored, once, within the supply', async () => {
+    const msg = await channelWithPost();
+    const ids = [8001, 8002, 8003, 8004];
+    for (const id of ids) await hatch(id, msg); // 4 players with a balance
+    clock += 86400;
+    const first = await sq(user(8001), { action: 'create', name: 'Alpha Team' });
+    const second = await sq(user(8003), { action: 'create', name: 'Beta Team' });
+    await sq(user(8002), { action: 'join', id: first.me.id });
+    await sq(user(8004), { action: 'join', id: second.me.id });
+    // Alpha has two players scoring today, Beta one
+    await hatch(8001, msg); await hatch(8002, msg); await hatch(8003, msg);
+    const before = await Promise.all(ids.map(bal));
+    clock += 8 * 86400; // the week is over
+    await settleSquads(clock);
+    await settleSquads(clock); // a second settlement pays nothing more
+    const after = await Promise.all(ids.map(bal));
+    const gain = after.map((x, i) => x - before[i]);
+    expect(gain).toEqual([50n * E, 50n * E, 25n * E, 0n]); // 8004 never scored for Beta
+    expect(await issued()).toBe(after.reduce((x, y) => x + y, 0n));
+  });
+
+  it('settles a big squad in chunks without paying anyone twice', async () => {
+    const msg = await channelWithPost();
+    await hatch(8100, msg);
+    clock += 86400;
+    const made = await sq(user(8100), { action: 'create', name: 'Crowd' });
+    for (let i = 1; i <= 160; i++) { await hatch(8100 + i, msg); await sq(user(8100 + i), { action: 'join', id: made.me.id }); }
+    clock += 86400;
+    for (let i = 0; i <= 160; i++) await hatch(8100 + i, msg);
+    clock += 7 * 86400;
+    await settleSquads(clock);
+    const firstPass = (await Promise.all(Array.from({ length: 160 }, (_, i) => bal(8101 + i)))).filter((x) => x === 52n * E || x === 51n * E).length;
+    void firstPass;
+    await settleSquads(clock);
+    await settleSquads(clock);
+    const paid = (await Promise.all(Array.from({ length: 160 }, (_, i) => bal(8101 + i)))).filter((x) => x === 1n * E + 1n * E + 50n * E).length;
+    expect(paid).toBe(160);
+  });
+});
+
+describe('leaderboard', () => {
+  it('ranks players by what they earned by playing, not by tasks, and tells the caller their place', async () => {
+    const msg = await channelWithPost();
+    await hatch(9001, msg); await hatch(9002, msg);
+    await tap(user(9002), 'h', { message: msg });
+    await credit({ tgId: 9003, amount: 500n * E, kind: 'task', ref: 'task:x:9003', now: clock }); // a task: does not count
+    await credit({ tgId: 9001, amount: 5n * E, kind: 'forward', ref: 'f1', now: clock });
+    const r = await boardEp({ scope: 'week' }, ctx(user(9001)));
+    expect(r.top.map((p: any) => p.id)).toEqual([9001, 9002]);
+    expect(r.me).toMatchObject({ rank: 1, score: (6n * E).toString() });
+    const out = await boardEp({ scope: 'week' }, ctx(user(9009)));
+    expect(out.me.rank).toBeNull();
+  });
+});
+
+describe('tasks', () => {
+  it('pay once, only for players who played, and only for what the server can see', async () => {
+    const msg = await channelWithPost();
+    const p = user(9101, true);
+    let t = await tasksEp({}, ctx(p));
+    expect(t.list.every((x: any) => !x.done)).toBe(true); // premium but never played: nothing
+    await hatch(9101, msg);
+    t = await tasksEp({}, ctx(p));
+    expect(t.list.find((x: any) => x.id === 'premium').done).toBe(true);
+    const bonus = await bal(9101);
+    expect(bonus).toBe(E + 10n * E); // the post pays 1 (Premium counts only for friend eggs), the Premium task 10
+    await tasksEp({}, ctx(p));
+    expect(await bal(9101)).toBe(bonus); // once
+    const q = user(9102);
+    await hatch(9102, msg);
+    await sq(q, { action: 'create', name: 'Tasky Squad' });
+    t = await tasksEp({}, ctx(q));
+    expect(t.list.find((x: any) => x.id === 'squad').done).toBe(true);
+    expect(t.list.find((x: any) => x.id === 'friend').done).toBe(false);
+  });
+
+  it('friend tasks follow the pairs that actually paid', async () => {
+    const sender = user(9201);
+    await ensureUserForTest(9201);
+    for (let i = 1; i <= 3; i++) {
+      const data = await newEgg(sender);
+      await tap(user(9210 + i), data); // a brand-new friend taps the egg
+    }
+    const t = await tasksEp({}, ctx(sender));
+    expect(t.list.find((x: any) => x.id === 'friend').done).toBe(true);
+    expect(t.list.find((x: any) => x.id === 'friends3').done).toBe(true);
+  });
+});
+async function ensureUserForTest(id: number) {
+  const { ensureUser } = await import('../tgcloud/lib/ledger.js');
+  await ensureUser(id, T0, 'en', false);
+}

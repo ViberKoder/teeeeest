@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { cfg, endpoints } from '../config';
 import { formatUnits, shortAddr } from '../lib/format';
 import { api, type TasksReply } from '../api/server';
-import { haptic, openExternal, sendEggInline } from '../lib/tg';
+import { haptic, openExternal, sendEggInline, squadFromLink } from '../lib/tg';
 import { useWallet } from '../state/wallet';
 import { Egg3D } from '../ui/Egg3D';
 import { EggMark, TonMark } from '../ui/Egg';
@@ -16,9 +16,10 @@ const ClaimPage = lazy(() => import('./Claim').then((m) => ({ default: m.ClaimPa
 const IntroPage = lazy(() => import('./Intro').then((m) => ({ default: m.IntroPage })));
 const ReceivePage = lazy(() => import('./Receive').then((m) => ({ default: m.ReceivePage })));
 const SendPage = lazy(() => import('./Send').then((m) => ({ default: m.SendPage })));
+const SquadsPage = lazy(() => import('./Squads').then((m) => ({ default: m.SquadsPage })));
 const SettingsPage = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsPage })));
 
-type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro';
+type Open = null | 'send' | 'receive' | 'claim' | 'settings' | 'intro' | 'squads' | 'leaderboard';
 
 const Swap = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -47,10 +48,13 @@ function Tasks() {
   if (!t) return null;
   const E = 1_000_000_000n;
   const eggs = (v: string) => Number(BigInt(v) / E);
+  const open = t.list.filter((x) => !x.done);
+  const closed = t.list.length - open.length;
   return (
-    <Section title="Tasks">
-      <Row icon={<span className="row-icon icon-egg"><EggMark /></span>} title="Claim your first EGG on-chain" subtitle="Move your eggs into your own wallet" trailing={<span className="num">{t.claim ? '✓' : `+${eggs(t.reward.claim)}`}</span>} />
-      <Row icon={<span className="row-icon icon-egg"><EggMark /></span>} title="Send EGG to a friend" subtitle="Your first transfer to another wallet" trailing={<span className="num">{t.transfer ? '✓' : `+${eggs(t.reward.transfer)}`}</span>} />
+    <Section title={`Tasks · ${closed}/${t.list.length}`}>
+      {t.list.map((x) => (
+        <Row key={x.id} icon={<span className="row-icon icon-egg"><EggMark /></span>} title={x.title} subtitle={x.hint} trailing={<span className="num">{x.done ? '✓' : `+${eggs(x.reward)}`}</span>} />
+      ))}
     </Section>
   );
 }
@@ -66,7 +70,9 @@ export function Home() {
     history.replaceState(null, '', location.pathname + location.hash); // once: a reload must not reopen it
     return p;
   });
-  const [open, setOpen] = useState<Open>(prefill ? 'send' : w.firstRun ? 'intro' : null);
+  // a friend's invitation (t.me/<bot>?startapp=squad_<id>) opens the squads page
+  const [joinId] = useState<number | null>(() => squadFromLink());
+  const [open, setOpen] = useState<Open>(prefill ? 'send' : joinId ? 'squads' : w.firstRun ? 'intro' : null);
   const [burst, setBurst] = useState(0);
   const { data, provider } = w;
   const D = cfg.token.decimals;
@@ -185,6 +191,10 @@ export function Home() {
         <button onClick={() => { haptic.tap?.(); sendEggInline('friend'); }}><span>🥚</span><b>Send an egg</b><i>A new friend: you both earn</i></button>
         <button onClick={() => { haptic.tap?.(); sendEggInline('channel'); }}><span>📣</span><b>Egg for a channel</b><i>Every new subscriber earns</i></button>
       </div>
+      <div className="duo">
+        <button onClick={() => { haptic.tap?.(); setOpen('squads'); }}><span>🛡</span><b>Squads</b><i>Hatch with a team, win EGG</i></button>
+        <button onClick={() => { haptic.tap?.(); setOpen('leaderboard'); }}><span>🏆</span><b>Leaderboard</b><i>Top players of the week</i></button>
+      </div>
       <Tasks />
       <div className="notice">Your balance is public due to blockchain transparency.</div>
       <button className="btn link" style={{ marginTop: 4 }} onClick={() => setOpen('intro')}>How does it work?</button>
@@ -194,6 +204,8 @@ export function Home() {
       {open === 'send' && <SendPage onClose={close} initialTo={prefill?.to} initialAmount={prefill?.amount} />}
       {open === 'receive' && <ReceivePage onClose={close} />}
       {open === 'claim' && <ClaimPage onClose={(hatched?: boolean) => { close(); if (hatched) setBurst((b) => b + 1); }} />}
+      {open === 'squads' && <SquadsPage onClose={close} joinId={joinId} />}
+      {open === 'leaderboard' && <SquadsPage onClose={close} startTab="players" />}
       {open === 'settings' && <SettingsPage onClose={close} />}
       {open === 'intro' && <IntroPage onClose={close} />}
       </Suspense>

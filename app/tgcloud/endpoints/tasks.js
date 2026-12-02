@@ -5,6 +5,6 @@ import { ensureUser } from '../lib/ledger.js';
 export default async function (_input, ctx) {
   const id = ctx.initData.user.id;
   const now = Math.floor(Date.now() / 1000);
-  await ensureUser(id, now);
+  await ensureUser(id, now, ctx.initData.user.language_code, Boolean(ctx.initData.user.is_premium));
   return runTasks(id, now);
 }

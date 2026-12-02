@@ -205,7 +205,6 @@ export const chatHits = table('chat_hits', {
   once: uniqueIndex('uq_hits').on(t.week, t.chatId, t.tgId, t.ts),
 }));
 
-// LEGACY: squads and channel battles were removed with the final rules; the tables stay so no migration drops data.
 // Squads: teams the players create inside the app (Notcoin-style). Weekly score = EGG the members earned while in the squad.
 export const squads = table('squads', {
   id: integer('id').primaryKey({ autoIncrement: true }),

@@ -137,3 +137,12 @@ export function tgUserId(): number {
     return 0;
   }
 }
+
+/** The squad a friend's invitation points at: t.me/<bot>?startapp=squad_<id> (Mini App link) or ?squad=<id> (opened from the bot's button). */
+export function squadFromLink(): number | null {
+  const raw = new URLSearchParams(location.hash.slice(1)).get('tgWebAppStartParam')
+    ?? (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp?.initDataUnsafe?.start_param
+    ?? '';
+  const m = /^squad_(\d{1,9})$/.exec(raw) ?? /^(\d{1,9})$/.exec(new URLSearchParams(location.search).get('squad') ?? '');
+  return m ? Number(m[1]) : null;
+}

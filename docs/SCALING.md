@@ -1,5 +1,7 @@
 # Scaling later: claim shards (designed, NOT built)
 
+> Launch decision (see [`MAINNET.md`](MAINNET.md)): **one minter**, with a defined trigger for a migration to a sharded token; sharding can not be added to an existing minter.
+
 Today every claim goes through one minter contract. That is fine for the launch target (around **100 claims/s at peak**, ≈ 500 transactions/s in total), but a single
 account is a hot spot and can not be split between TON's shards. If measurements show it becoming the bottleneck, move to **claim shards** *without changing the token's
 trust model*. This note keeps the design so it can be built later; the wallet contract would have to know the shard rule from the start, so decide **before** minting at scale.
