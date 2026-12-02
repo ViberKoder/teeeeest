@@ -61,6 +61,7 @@ export default async function (input, ctx) {
       const rootRows = await db.select().from(roots).orderBy(desc(roots.seq)).limit(6).all();
       return {
         me, owner, network: NETWORK, bot: BOT_USERNAME, minter: S.minter, vault: VAULT, health, multi: await multiState(),
+        ...(await getKinds().then((ks) => ({ kindIds: ks.map((k) => k.id), kindNames: Object.fromEntries(ks.map((k) => [k.id, k.name])) }))),
         publisherKey: hex(await pubOf(fromHex(PUBLISHER_SEED))),
         stats, banned,
         roots: rootRows.map((r) => ({ seq: r.seq, total: r.total, treeRoot: r.treeRoot, at: r.createdAt })),
