@@ -11,7 +11,11 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 1200,
     // the wallet, the public explorer (hatch.tg) and the admin panel are three pages of one build
-    rollupOptions: { input: { main: 'index.html', explorer: 'explorer/index.html', admin: 'admin/index.html' } },
+    // the game page (public/game/) loads the wallet as /game/bridge.js: a fixed name, so the plain HTML can reference it
+    rollupOptions: {
+      input: { main: 'index.html', explorer: 'explorer/index.html', admin: 'admin/index.html', bridge: 'src/bridge.tsx' },
+      output: { entryFileNames: (c) => (c.name === 'bridge' ? 'game/bridge.js' : 'assets/[name]-[hash].js') },
+    },
   },
   server: { host: true, port: 5180 },
   test: { globals: true, environment: 'node', testTimeout: 60_000 },

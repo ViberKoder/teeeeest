@@ -613,3 +613,42 @@ body.tg.panel-hidden #panel{display:none}
 .btn.blue svg{width:20px;height:20px}
 .joinCta{filter:drop-shadow(0 -6px 18px rgba(0,0,0,.35))}
 img.lgb{display:inline-block;vertical-align:middle;object-fit:contain;flex:none}
+
+/* live app: the concept panel never shows (only ?concept=1 in a browser preview), and a cover until the scripts ran */
+#panel[hidden]{display:none!important}
+#boot{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#000;transition:opacity .35s}
+#boot.gone{opacity:0;pointer-events:none}
+#boot .bootEgg{font-size:64px;animation:bootP 1.2s ease-in-out infinite}
+@keyframes bootP{50%{transform:scale(1.12) rotate(-6deg)}}
+body:not(.concept) #showPanel{display:none!important}
+/* wallet sheets */
+.achips{display:flex;gap:8px;overflow-x:auto;padding:6px 16px 4px;scrollbar-width:none}
+.achips::-webkit-scrollbar{display:none}
+.achip{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:76px;padding:10px 8px;border-radius:20px;background:var(--fill2);color:var(--text);border:1.5px solid transparent}
+.achip.on{border-color:var(--accent);background:var(--fill)}
+.achip b{font-size:14px;font-weight:600}
+.achip i{font-style:normal;font-size:12px;color:var(--sec);font-variant-numeric:tabular-nums}
+.achip img,.achip svg{width:26px;height:26px}
+.wf{margin:14px 16px 0}
+.wf label{display:block;font-size:13px;color:var(--sec);text-transform:uppercase;padding:0 16px 6px}
+.wfi{display:flex;align-items:center;gap:8px;background:var(--fill2);border-radius:16px;padding:0 8px 0 16px;height:52px}
+.wfi input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:17px;user-select:text;-webkit-user-select:text}
+.wfu{color:var(--sec);font-size:15px}
+.wfb{flex:none;height:34px;padding:0 12px;border-radius:17px;background:var(--fill);color:var(--accent);font-weight:600;font-size:14px}
+.wnote{font-size:13px;color:var(--sec);padding:10px 32px 0;line-height:18px}
+.wnote.bad{color:#ff453a}
+.wdone{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 24px 10px;gap:10px}
+.wdone h2{margin:6px 0 0;font-size:28px;letter-spacing:-.6px}
+.wdone p{margin:0;color:var(--sec);font-size:16px;line-height:22px;max-width:320px}
+.wcheck{width:84px;height:84px;border-radius:50%;background:var(--green);display:flex;align-items:center;justify-content:center}
+.wcheck svg{width:44px;height:44px}
+.wqr{display:flex;flex-direction:column;align-items:center;padding:18px 16px 14px;gap:12px}
+.wqr #wQr{width:190px;height:190px;background:#fff;border-radius:18px;padding:12px}
+.wqr #wQr svg{width:100%;height:100%;display:block}
+.waddr{font-size:13px;color:var(--sec);word-break:break-all;text-align:center}
+.cta .cnt{margin-left:6px;min-width:20px;padding:0 6px;border-radius:10px;background:var(--green);color:#fff;font-size:12px;line-height:20px}
+.cta .cnt:empty{display:none}
+.ti{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.ti svg{width:20px;height:20px}
+.sheet .card{background:var(--fill2)}
+.sheet .card .row .s{white-space:normal}

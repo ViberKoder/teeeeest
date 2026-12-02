@@ -14,8 +14,14 @@ import './styles/app.css';
 // the game. The wallet itself opens with ?wallet (the game's Wallet button), with a send link, or with a claim/send start parameter.
 const q = new URLSearchParams(location.search);
 const sp: string = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp?.initDataUnsafe?.start_param ?? '';
-const toGame = !q.has('wallet') && !q.has('send') && !/^(send|claim|wallet)/.test(sp);
-if (toGame) location.replace('/game/index.html' + location.search + location.hash);
+// one interface: everything opens the game, which has the wallet inside (Send / Receive). ?wallet=1 keeps the old screens reachable.
+const toGame = !q.has('wallet');
+if (toGame) {
+  const w = q.has('send') ? 'send' : /^(send|claim|wallet)/.test(sp) ? (sp.startsWith('send') ? 'send' : 'recv') : '';
+  if (w && !q.has('w')) q.set('w', w);
+  const qs = q.toString();
+  location.replace('/game/index.html' + (qs ? '?' + qs : '') + location.hash);
+}
 
 if (!toGame) bootTelegram();
 

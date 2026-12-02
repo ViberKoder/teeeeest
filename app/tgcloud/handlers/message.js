@@ -10,9 +10,10 @@ import { findPost, publishPost } from '../lib/posts.js';
 import { computeStats } from '../lib/stats.js';
 import { esc, isAdmin } from '../lib/telegram.js';
 
-const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: APP_URL + (query ? query + '&wallet=1' : '?wallet=1') } }]] });
+// one interface: the wallet lives inside the game (Send / Receive sheets); `w=` tells the game which sheet to open
+const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query ? query + '&w=send' : '?w=recv'}` } }]] });
 // the game is the main screen; the wallet (keys, claims, transfers) is one tap away inside it
-const openGame = (text = '🥚 Play Egg', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query}` } }], [{ text: 'Wallet', web_app: { url: `${APP_URL}?wallet=1` } }]] });
+const openGame = (text = '🥚 Play Egg', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query}` } }], [{ text: 'Wallet', web_app: { url: `${APP_URL}game/index.html?w=recv` } }]] });
 const say = (chat_id, text, reply_markup) => api.sendMessage({ chat_id, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
 const USER = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
@@ -84,6 +85,11 @@ export default async function (m) {
   const emojiIds = (m.entities ?? []).filter((e) => e.type === 'custom_emoji').map((e) => e.custom_emoji_id);
   if (m.sticker?.custom_emoji_id) emojiIds.push(m.sticker.custom_emoji_id);
   if (emojiIds.length && (await isAdmin(m.from.id))) {
+    // every received id is also kept (in arrival order) so the kinds can be filled in without copying them by hand
+    const at = Math.floor(Date.now() / 1000);
+    const prev = (await db.get(sql`SELECT value AS v FROM settings WHERE key = 'emoji_inbox'`))?.v;
+    const inbox = [...(prev ? JSON.parse(prev) : []), ...[...new Set(emojiIds)].map((id) => ({ id, at, from: m.from.id }))].slice(-40);
+    await db.run(sql`INSERT INTO settings (key, value, updated_at) VALUES ('emoji_inbox', ${JSON.stringify(inbox)}, ${at}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
     const lines = [...new Set(emojiIds)].map((id) => `<tg-emoji emoji-id="${id}">🥚</tg-emoji> <code>${id}</code>`);
     return say(m.chat.id, `Custom emoji ids (paste into Admin → Eggs):\n${lines.join('\n')}`);
   }

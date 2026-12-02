@@ -20,16 +20,21 @@ export const SFT_KINDS = [2, 3, 4];
 export const CLAIM_OP = 0xf51c6557;
 const START_FROM = 0n;
 const EXPIRED_AT = (1n << 48n) - 1n; // never: a signed amount stays claimable
-const REBUILD_EVERY = 3; // seconds
+// seconds: a root is reused this long without even reading the ledger (every open wallet asks; the tree is O(players) to build)
+const REBUILD_EVERY = 30;
 
 const settingOf = async (key) => (await db.get(sql`SELECT value AS v FROM settings WHERE key = ${key}`))?.v ?? '';
+
+let botKeyMemo = null;
+let checkedAt = 0; // the last time this isolate compared the ledger with the newest root
 
 /** The SFT minter and the certificate, and whether the bot can sign vouchers that minter's wallets accept. */
 export async function sftConfig(now) {
   const minter = await settingOf('multi_minter');
   const rawCert = await settingOf('multi_cert');
   const cert = rawCert ? JSON.parse(rawCert) : null;
-  const botKey = hex(await publicKeyOf(fromHex(PUBLISHER_SEED)));
+  botKeyMemo ??= hex(await publicKeyOf(fromHex(PUBLISHER_SEED)));
+  const botKey = botKeyMemo;
   let reason = null;
   if (!minter) reason = 'no-minter';
   else if (!cert) reason = 'no-cert';
@@ -71,7 +76,8 @@ export async function currentSftRoot(now) {
   const last = await db.select().from(sftRoots).orderBy(desc(sftRoots.epoch)).limit(1).get();
   const cfg = await sftConfig(now);
   if (!cfg.ready) return last && last.minter === cfg.minter ? last : null;
-  if (last && last.minter === cfg.minter && now - last.createdAt < REBUILD_EVERY) return last;
+  if (last && last.minter === cfg.minter && now - Math.max(last.createdAt, checkedAt) < REBUILD_EVERY) return last;
+  checkedAt = now;
   const leaves = await sftLedger();
   const leavesJson = JSON.stringify(leaves);
   const version = hex(await sha256(new TextEncoder().encode(`${cfg.minter}|${leavesJson}`)));
@@ -128,3 +134,6 @@ export async function sftClaimFor(address, now) {
 export async function lockWallet(tgId) {
   await db.update(users).set({ locked: 1 }).where(eq(users.tgId, tgId)).run();
 }
+
+/** Tests: forget what this isolate remembers between requests. */
+export const resetSftCache = () => { checkedAt = 0; memo = { key: '', tree: null, leaves: null }; };

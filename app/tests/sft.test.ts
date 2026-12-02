@@ -16,7 +16,7 @@ import { boundary } from './boundary';
 const sftEp = (i: any, c: any) => boundary(sftRaw(i, c));
 import { creditKind } from '../tgcloud/lib/ledger.js';
 import { setSetting } from '../tgcloud/lib/settings.js';
-import { buildSftTree } from '../tgcloud/lib/sft.js';
+import { buildSftTree, resetSftCache } from '../tgcloud/lib/sft.js';
 import { addressKey, buildDict, uintKey } from '../tgcloud/lib/sftdict.js';
 import { publicKeyOf } from '../tgcloud/lib/ed25519.js';
 import { Builder } from '../tgcloud/lib/cell.js';
@@ -83,6 +83,7 @@ describe('SFT claim and on-chain transfers (compiled multi-jetton)', () => {
   beforeEach(async () => {
     resetDb();
     Date.now = () => T0 * 1000;
+    resetSftCache();
     chain = await Blockchain.create();
     chain.now = T0;
     [owner, alice, bob] = await Promise.all(['owner', 'alice', 'bob'].map((n) => chain.treasury(n)));
@@ -138,7 +139,7 @@ describe('SFT claim and on-chain transfers (compiled multi-jetton)', () => {
 
     // more golden eggs hatched: a new epoch; sending to Bob claims the extra 2 inside the same transfer
     await creditKind({ tgId: 1, kind: 2, amount: E(2), event: 'inline', ref: 'a3', now: T0, cap: E(1_000_000) });
-    Date.now = () => (T0 + 10) * 1000;
+    Date.now = () => (T0 + 60) * 1000;
     const s2 = await claimOf(1);
     expect(s2.claim.epoch).toBe(s.claim.epoch + 1);
     const r2 = await alice.send({

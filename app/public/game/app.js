@@ -7,6 +7,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms * K));
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const TG = window.Telegram && window.Telegram.WebApp;
 const IN_TG = !!(TG && TG.initData);
+const CONCEPT = !IN_TG && /[?&]concept=1/.test(location.search);
+if (CONCEPT) { const pn = document.getElementById('panel'); if (pn) pn.hidden = false; document.body.classList.remove('panel-hidden'); document.body.classList.add('concept'); }
 const screen = $('#screen');
 const V = { sc: 1 };
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -71,9 +73,12 @@ const KIND_DEC = { egg: 9, golden: 9, diamond: 9, cocoon: 0 };
 const KIND_ID = { egg: 1, golden: 2, diamond: 3, cocoon: 4 };
 const KIND_UNIT = { egg: 'EGG', golden: 'Golden egg', diamond: 'Diamond egg', cocoon: 'Cocoon egg' };
 // a real player as a person record for avatar(): @username or "Player"
-function person(id, username) {
+function person(id, username, name, photo) {
   const k = 'u' + id;
-  if (!P[k]) { const n = username ? '@' + username : 'Player ' + String(id).slice(-4); P[k] = { n, f: username ? '@' + username : 'A friend', c: Math.abs(Number(id)) % 7 }; }
+  const n = username ? '@' + username : name || 'Player ' + String(id).slice(-4);
+  if (!P[k]) P[k] = { n, f: username ? '@' + username : name ? name.split(' ')[0] : 'A friend', c: Math.abs(Number(id)) % 7 };
+  if (photo) P[k].photo = photo;
+  if (name && !username) { P[k].n = name; P[k].f = name.split(' ')[0]; }
   return k;
 }
 const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); if (s < 60) return 'Just now'; if (s < 3600) return `${s / 60 | 0} min ago`; if (s < 86400) return `${s / 3600 | 0}h ago`; return new Date(t * 1000).toLocaleDateString(); };
@@ -163,7 +168,9 @@ function initEgg() {
 }
 function avatar(id, size = 40) {
   const p = P[id] || { n: '?', f: '?', c: 0 }; const [a, b] = AV[p.c]; const ini = p.group ? p.f[0] : p.n.startsWith('@') ? p.n[1].toUpperCase() : p.n.split(' ').map(w => w[0]).join('').slice(0, 2);
-  return `<div class="ava" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px;background:linear-gradient(${a},${b})">${ini}</div>`;
+  // a real player's Telegram avatar covers the initials; if it can not load, the initials stay
+  const img = p.photo ? `<img src="${String(p.photo).replace(/"/g, '')}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover">` : '';
+  return `<div class="ava" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .4)}px;background:linear-gradient(${a},${b})">${ini}${img}</div>`;
 }
 const sqLogo = (s, size = 40) => `<div class="sqlogo" style="width:${size}px;height:${size}px;background:linear-gradient(140deg,${s.g[0]},${s.g[1]})"><svg viewBox="0 0 24 24" width="${size * .55}" height="${size * .55}">${MARK[s.m]}</svg></div>`;
 // league badge: 3D emblem rendered once by Egg3D.emblems()
@@ -180,7 +187,7 @@ function addBal(n) { S.bal += n; S.today += n; roll($('#balV'), fmt(S.bal)); ren
 
 /* ================= NEST ================= */
 function renderMe() {
-  if (LIVE && EL.me) P.me = { n: [EL.me.first_name, EL.me.last_name].filter(Boolean).join(' ') || 'You', f: EL.me.first_name || 'You', c: EL.me.id % 7 };
+  if (LIVE && EL.me) P.me = { n: [EL.me.first_name, EL.me.last_name].filter(Boolean).join(' ') || 'You', f: EL.me.first_name || 'You', c: EL.me.id % 7, photo: EL.me.photo_url || null };
   const li = leagueOf(S.bal);
   $('#me').innerHTML = `${avatar('me', 40)}<div class="who"><div class="nm">${P.me.f}</div><div class="lg"><span class="day">${LIVE ? 'Hatch eggs · earn EGG' : `Season 1 · Day ${SEASON.day} of ${SEASON.days}`}</span></div></div>
     <button class="lgChip glass" id="lgChip">${badge(li, 24)}${LEAGUES[li].n} League</button>`;
@@ -188,7 +195,10 @@ function renderMe() {
 }
 function renderMeta() {
   if (LIVE) {
-    const b = LV.balances, chip = k => `<span style="display:inline-flex;align-items:center;gap:3px">${eggImg(16, false, k)}<b>${fmtK(b[KIND_ID[k]], k)}</b></span>`;
+    // rare eggs: what the wallet holds on-chain plus what is signed or being signed for it; the game's ledger until the wallet answers
+    const sk = id => (W && W.st && W.st.sft ? W.st.sft.kinds.find(x => x.id === id) : null);
+    const val = k => { const x = sk(KIND_ID[k]); if (!x) return LV.balances[KIND_ID[k]]; try { return String(BigInt(x.onchain) + BigInt(x.unclaimed) + BigInt(x.pending)); } catch (_) { return '0'; } };
+    const chip = k => `<span style="display:inline-flex;align-items:center;gap:3px">${eggImg(16, false, k)}<b>${fmtK(val(k), k)}</b></span>`;
     $('#balMeta').innerHTML = `${chip('golden')}${chip('diamond')}${chip('cocoon')}${LV.rank ? `<span style="opacity:.5">·</span>#${fmt(LV.rank)} this week` : ''}`;
     return;
   }
@@ -212,7 +222,7 @@ function renderLists() {
     $('#pending').innerHTML = PENDING.length ? PENDING.map(x => { const h = Math.max(1, Math.ceil(x.left / 3600)); return `<div class="row"><div class="mini" style="width:40px;display:flex;justify-content:center">${eggImg(34, false, x.kind)}</div><div class="main"><div class="t">${TYPES[x.kind].n} · sent ${x.sent}</div><div class="s">${ringSVG(x.left / 86400, 'var(--yolk)').replace('class="ring"', 'class="ring" style="width:14px;height:14px"')}Back to your tray in ${h}h</div></div></div>`; }).join('')
       : `<div class="row" style="justify-content:center;color:var(--sec);font-size:15px">${S.unlimited ? 'Plain eggs are always in your tray' : 'No eggs waiting in chats'}</div>`;
     $('#hatched').innerHTML = HATCHED.length ? HATCHED.map(x => `<div class="row">${avatar(x.who)}<div class="main"><div class="t">${P[x.who].f} hatched your egg</div><div class="s">${TYPES[x.k || 'egg'].n} · ${x.when}</div></div><div class="earn">+${x.amt}${eggImg(18, false, x.k || 'egg')}</div></div>`).join('')
-      : `<div class="row" style="justify-content:center;color:var(--sec);font-size:15px">Send an egg — friends who hatch it show up here</div>`;
+      : `<div class="row" style="justify-content:center;color:var(--sec);font-size:15px">Share an egg in a chat — friends who hatch it show up here</div>`;
     return;
   }
   $('#pending').innerHTML = PENDING.length ? PENDING.map((x, i) => { const h = Math.ceil(x.left / 3600); return `<div class="row" data-pend="${i}">${avatar(x.who)}<div class="main"><div class="t">${P[x.who].n}</div><div class="s">${ringSVG(x.left / 86400, 'var(--yolk)').replace('class="ring"', 'class="ring" style="width:14px;height:14px"')}Back to your tray in ${h}h</div></div><button class="nudge" data-nudge="${i}">Remind</button></div>`; }).join('')
@@ -287,10 +297,6 @@ async function sendLive(k) {
 }
 function openSend() { if (LIVE) { hap.tap(); return sendLive(S.tray[S.sel]); } if (S.eggs <= 0) { toast('No eggs in your tray — a new one arrives soon'); return; } chosen = null; renderChatGrid(); $('#openChat').disabled = true; $('#openChat').textContent = 'Choose a chat'; openSheet('sendSheet'); }
 $('#bSend').addEventListener('click', () => { hap.tap(); openSend(); });
-// rare eggs are tokens of the Egg SFT: the wallet claims them and sends any kind to any TON address (signed by the player's own key)
-const toChain = (mode) => { hap.tap(); if (LIVE) { location.href = '/?wallet=1&sft=' + mode + location.hash; return; } toast(mode === 'send' ? 'Inside Telegram this opens your wallet to send on-chain' : 'Inside Telegram this claims your rare eggs as tokens'); };
-$('#bClaim').addEventListener('click', () => toChain('1'));
-$('#bChain').addEventListener('click', () => toChain('send'));
 $('#fab').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#inlineHint').addEventListener('click', () => { hap.tap(); openSend(); });
 $('#bInvite').addEventListener('click', () => {
@@ -606,7 +612,7 @@ function series(n, seed, base, amp) { let s = seed; const r = () => (s = (s * 16
 const BYTYPE = [['egg', 148], ['golden', 41], ['cocoon', 14], ['diamond', 4]];
 function liveLB() {
   const lb = LV.lb; if (!lb) return '<div class="row" style="justify-content:center;color:var(--sec)"><span class="spin sm"></span></div>';
-  const rows = lb.top.slice(0, 10).map((x, i) => `<div class="row lbrow ${x.id === lb.me.id ? 'me' : ''}">${i < 3 ? MEDAL(i + 1) : `<span class="rank">${x.rank}</span>`}${avatar(person(x.id, (x.name || '').replace(/^@/, '') || null))}<div class="main"><div class="t">${x.name || 'Player'}${x.id === lb.me.id ? ' <span class="youTag">You</span>' : ''}</div><div class="s">${fmtK(x.score, 'egg')} EGG</div></div></div>`).join('');
+  const rows = lb.top.slice(0, 10).map((x, i) => `<div class="row lbrow ${x.id === lb.me.id ? 'me' : ''}">${i < 3 ? MEDAL(i + 1) : `<span class="rank">${x.rank}</span>`}${avatar(x.id === lb.me.id ? 'me' : person(x.id, /^@/.test(x.name || '') ? x.name.slice(1) : null, /^@/.test(x.name || '') ? null : x.name, x.photo))}<div class="main"><div class="t">${x.name || 'Player'}${x.id === lb.me.id ? ' <span class="youTag">You</span>' : ''}</div><div class="s">${fmtK(x.score, 'egg')} EGG</div></div></div>`).join('');
   const inTop = lb.top.slice(0, 10).some(x => x.id === lb.me.id);
   return (rows || '<div class="row" style="justify-content:center;color:var(--sec)">Nobody yet — be the first</div>') + (inTop ? '' : `<div class="row lbrow me"><span class="rank" style="color:var(--text)">${lb.me.rank ? compact(lb.me.rank) : '—'}</span>${avatar('me')}<div class="main"><div class="t">${P.me.n} <span class="youTag">You</span></div><div class="s">${fmtK(lb.me.score, 'egg')} EGG</div></div></div>`);
 }
@@ -889,8 +895,8 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('resize', fit);
 document.addEventListener('visibilitychange', () => pauseEgg(document.hidden));
-if (LIVE) { $('.bal .lab').textContent = 'EGG balance · Wallet ›'; $('.bal .lab').style.cursor = 'pointer'; }
-let taps = []; $('.bal .lab').addEventListener('click', () => { if (LIVE) { location.href = '/?wallet=1' + location.hash; return; } const t = Date.now(); taps = taps.filter(x => t - x < 600); taps.push(t); if (taps.length >= 3) { taps = []; document.body.classList.toggle('panel-hidden'); } });
+if (LIVE) { $('.bal .lab').textContent = 'EGG balance'; $('.bal .lab').style.cursor = 'pointer'; }
+let taps = []; $('.bal .lab').addEventListener('click', () => { if (LIVE) { openRecv(); return; } const t = Date.now(); taps = taps.filter(x => t - x < 600); taps.push(t); if (taps.length >= 3) { taps = []; document.body.classList.toggle('panel-hidden'); } });
 
 /* ================= demo ================= */
 let demoOn = false;
@@ -931,6 +937,195 @@ async function demo() {
   await tapEl($('#treeSheet [data-x]')); await wait(500); await tapEl($('#tabs [data-tab="pNest"]')); cur.classList.remove('on'); demoOn = false;
 }
 
+/* ================= wallet: Send / Receive on the blockchain (window.EggWallet, loaded from /game/bridge.js) ================= */
+var W = { st: null, asset: 'EGG', busy: false };
+const EW = () => window.EggWallet;
+const big = s => { try { return BigInt(s || '0'); } catch (_) { return 0n; } };
+const wu = (s, d = 9) => (EL.units ? EL.units(String(s), d) : 0);
+const wfmt = (s, d = 9) => { const v = wu(s, d); return v >= 1e6 ? compact(v) : v.toLocaleString('en-US', { maximumFractionDigits: d ? (v < 1 ? 4 : 2) : 0 }); };
+const exact = (s, d) => { const v = big(s), one = 10n ** BigInt(d); const w = v / one, f = v % one; return f ? `${w}.${f.toString().padStart(d, '0').replace(/0+$/, '')}` : String(w); };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const TONICON = '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="#0098ea"/><path d="M8 7.5h8c.7 0 1.1.8.7 1.4l-4 6.6c-.3.5-1 .5-1.3 0l-4-6.6C7 8.3 7.4 7.5 8 7.5Zm4 .9v7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+const ASSETS = [
+  { id: 'EGG', k: 'egg', n: 'EGG', d: 9 }, { id: 2, k: 'golden', n: 'Golden', d: 9 }, { id: 3, k: 'diamond', n: 'Diamond', d: 9 },
+  { id: 4, k: 'cocoon', n: 'Cocoon', d: 0 }, { id: 'TON', k: null, n: 'TON', d: 9 },
+];
+const assetIcon = (a, w = 22) => (a.k ? eggImg(w, false, a.k) : TONICON);
+const sftKind = id => W.st && W.st.sft ? W.st.sft.kinds.find(x => x.id === id) : null;
+function spendOf(a) {
+  const st = W.st; if (!st) return '0';
+  if (a.id === 'EGG') return String(big(st.egg.onchain) + big(st.egg.ready));
+  if (a.id === 'TON') { const t = big(st.ton) - 20000000n; return String(t > 0n ? t : 0n); }
+  const k = sftKind(a.id); return k ? k.spendable : '0';
+}
+/** What "Get eggs" would move into the wallet now: EGG committed on-chain plus every rare kind signed for this wallet. */
+function claimables() {
+  const st = W.st; if (!st) return [];
+  const out = [];
+  if (big(st.egg.ready) > 0n) out.push({ a: ASSETS[0], v: st.egg.ready });
+  for (const a of ASSETS.slice(1, 4)) { const k = sftKind(a.id); if (k && big(k.unclaimed) > 0n) out.push({ a, v: k.unclaimed }); }
+  return out;
+}
+function pendings() {
+  const st = W.st; if (!st) return [];
+  const out = [];
+  if (big(st.egg.accruing) > 0n) out.push({ a: ASSETS[0], v: st.egg.accruing });
+  for (const a of ASSETS.slice(1, 4)) { const k = sftKind(a.id); if (k && big(k.pending) > 0n) out.push({ a, v: k.pending }); }
+  return out;
+}
+const WERR = {
+  'need-ton': 'Your wallet needs a little TON for the network fee (about 0.05–0.1 TON, most of it comes back).',
+  insufficient: 'More than you have.', 'bad-amount': 'Enter an amount.', 'bad-address': 'That is not a TON address or @username.',
+  self: 'That is your own wallet.', 'testnet-address': 'This is a testnet address.', 'username-needs-telegram': 'Sending to a @username works inside Telegram.',
+  'wallet-not-ready': 'Your wallet is still starting, try again in a moment.', 'sft-unavailable': 'Rare eggs are not on the blockchain yet.',
+  'nothing-to-claim': 'Nothing new to get right now.', 'proof-mismatch': 'The server’s answer did not match the blockchain, so nothing was sent.',
+  'egg-not-configured': 'EGG is not configured.',
+};
+const werr = e => { const m = (e && (e.code || e.message)) || ''; if (/reject|denied|cancel/i.test(m)) return 'Cancelled.'; return WERR[m] || 'Could not send. Check your connection and try again.'; };
+
+function applyWallet(st) {
+  W.st = st;
+  if (st.phase === 'ready' && !st.loading) { S.bal = wu(st.egg.total); roll($('#balV'), fmt(S.bal)); }
+  renderMeta(); renderWallet(); renderHistory();
+  const n = claimables().length; $('#recvCnt').textContent = n ? String(n) : '';
+  if (stack.includes('wRecvSheet') && !W.busy) renderRecv();
+}
+window.addEventListener('eggwallet', e => applyWallet(e.detail));
+window.addEventListener('eggwallet-ready', e => applyWallet(e.detail));
+
+function renderWallet() {
+  const el = $('#wallet'); if (!el) return;
+  const st = W.st;
+  if (!LIVE) { el.innerHTML = `<div class="row"><div class="ti" style="background:linear-gradient(#5aa2ff,#2d6fe0)">${ICO.wallet}</div><div class="main"><div class="t">Your TON wallet</div><div class="s">Opens inside Telegram</div></div></div>`; return; }
+  if (!st || st.phase !== 'ready') { el.innerHTML = `<div class="row"><div class="ti" style="background:linear-gradient(#5aa2ff,#2d6fe0)">${ICO.wallet}</div><div class="main"><div class="t">Setting up your wallet…</div><div class="s">Keys stay in your Telegram account</div></div></div>`; return; }
+  el.innerHTML = `<div class="row" data-w="copy"><div class="ti" style="background:#0098ea">${TONICON}</div><div class="main"><div class="t">${wfmt(st.ton)} TON</div><div class="s num">${esc(st.address.slice(0, 6))}…${esc(st.address.slice(-6))} · tap to copy</div></div>${ICO.chev}</div>
+    <div class="row" data-w="keys"><div class="ti" style="background:linear-gradient(#ffd45c,#ff9f0a)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></svg></div><div class="main"><div class="t">Keys &amp; Backup</div><div class="s">Secret phrase, self-custody</div></div>${ICO.chev}</div>
+    <div class="row" data-w="explorer"><div class="ti" style="background:linear-gradient(#a0de7e,#54cb68)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></div><div class="main"><div class="t">View on the blockchain</div><div class="s">${st.network === 'testnet' ? 'Testnet explorer' : 'tonviewer.com'}</div></div>${ICO.chev}</div>`;
+}
+$('#wallet').addEventListener('click', e => {
+  const r = e.target.closest('[data-w]'); if (!r || !W.st) return; hap.tap();
+  if (r.dataset.w === 'copy') { try { navigator.clipboard.writeText(W.st.address); } catch (_) {} toast('Address copied'); }
+  if (r.dataset.w === 'keys') EW() && EW().open('settings');
+  if (r.dataset.w === 'explorer' && W.st.explorer) EL.openLink(W.st.explorer);
+});
+
+function renderHistory() {
+  const el = $('#history'); if (!el) return;
+  const list = (W.st && W.st.activity) || [];
+  if (!list.length) { el.innerHTML = `<div class="row" style="cursor:default"><div class="main"><div class="s" style="text-align:center">${LIVE ? 'Your transfers will show up here' : 'Transfers show up here inside Telegram'}</div></div></div>`; return; }
+  el.innerHTML = list.slice(0, 15).map(a => {
+    const egg = a.kind === 'egg', inn = a.direction === 'in';
+    const title = a.label === 'hatch' ? 'Got eggs' : `${inn ? 'Received' : 'Sent'}${a.failed ? ' · failed' : ''}`;
+    const peer = a.label === 'hatch' ? 'Verified by the blockchain' : a.peer ? `${a.peer.replace(/^0:/, '').slice(0, 5)}…${a.peer.slice(-4)}` : '';
+    return `<div class="row" style="cursor:default"><div class="ti" style="background:var(--fill)">${egg ? eggImg(26, false, 'egg') : TONICON}</div><div class="main"><div class="t">${title}</div><div class="s">${esc(peer)}${a.comment && a.label !== 'hatch' ? ' · ' + esc(a.comment) : ''} · ${ago(a.time)}</div></div><div class="earn" style="color:${inn ? 'var(--green)' : 'var(--text)'}">${inn ? '+' : '−'}${wfmt(a.amount, a.decimals)} <span style="color:var(--sec);font-weight:500">${esc(a.symbol)}</span></div></div>`;
+  }).join('');
+}
+
+/* ---- Send ---- */
+function openWSend(asset) {
+  hap.tap();
+  if (!LIVE) return toast('Sending on the blockchain works inside Telegram');
+  if (!W.st || W.st.phase !== 'ready') return toast('Your wallet is starting, one moment…');
+  if (asset !== undefined) W.asset = asset;
+  renderWSend(); openSheet('wSendSheet');
+}
+function renderWSend(done) {
+  const sh = $('#wSendSheet');
+  const a = ASSETS.find(x => x.id === W.asset) || ASSETS[0];
+  if (done) {
+    sh.innerHTML = `<div class="sh"><button class="gbtn" data-x aria-label="Close">${X}</button><div class="ttl">Sent</div><span style="width:44px"></span></div>
+      <div class="sbody"><div class="wdone"><div class="wcheck">${ICO.check}</div><h2>${esc(done.amount)} ${esc(a.n)}</h2><p>are on their way to <b>${esc(done.to.label)}</b>${done.to.prepared ? '. They have not opened Egg yet: the wallet waits for them and becomes theirs alone when they do' : ''}. It takes a few seconds on the blockchain.</p></div></div>
+      <div class="sfoot"><button class="btn" data-x>Done</button></div>`;
+    sh.querySelectorAll('[data-x]').forEach(b => b.onclick = () => closeSheet('wSendSheet'));
+    return;
+  }
+  const prev = { to: ($('#wTo') || {}).value || '', amt: ($('#wAmt') || {}).value || '', note: ($('#wNote') || {}).value || '' };
+  sh.innerHTML = `<div class="sh"><button class="gbtn" data-x aria-label="Close">${X}</button><div class="ttl">Send</div><span style="width:44px"></span></div>
+    <div class="sbody">
+      <div class="achips">${ASSETS.map(x => `<button class="achip ${x.id === a.id ? 'on' : ''}" data-a="${x.id}">${assetIcon(x, 26)}<b>${x.n}</b><i>${wfmt(spendOf(x), x.d)}</i></button>`).join('')}</div>
+      <div class="wf"><label>To</label><div class="wfi"><input id="wTo" placeholder="@username or TON address" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(prev.to)}"><button class="wfb" data-paste>Paste</button></div></div>
+      <div class="wf"><label>Amount</label><div class="wfi"><input id="wAmt" inputmode="decimal" placeholder="0" value="${esc(prev.amt)}"><span class="wfu">${a.n}</span><button class="wfb" data-max>Max</button></div></div>
+      <div class="wf"><label>Comment</label><div class="wfi"><input id="wNote" maxlength="120" placeholder="Optional" value="${esc(prev.note)}"></div></div>
+      <div class="wnote" id="wMsg">${a.id === 'TON' ? 'Network fee is under 0.01 TON.' : 'About 0.02 TON pays the network; the rest of what is attached comes back.'}${a.id !== 'TON' && claimables().some(c => c.a.id === a.id) ? ' What you earned but did not get yet is claimed in the same request.' : ''}</div>
+    </div>
+    <div class="sfoot"><button class="btn" id="wGo">Send</button></div>`;
+  sh.querySelector('[data-x]').onclick = () => closeSheet('wSendSheet');
+  sh.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { hap.sel(); W.asset = isNaN(+b.dataset.a) ? b.dataset.a : +b.dataset.a; $('#wAmt').value = ''; renderWSend(); });
+  sh.querySelector('[data-paste]').onclick = async () => { try { $('#wTo').value = (await navigator.clipboard.readText()).trim(); } catch (_) { toast('Paste is blocked here: type or long-press'); } };
+  sh.querySelector('[data-max]').onclick = () => { hap.sel(); $('#wAmt').value = exact(spendOf(a), a.d); };
+  $('#wGo').onclick = () => wSend(a);
+}
+async function wSend(a) {
+  if (W.busy) return;
+  const to = $('#wTo').value.trim(), amount = $('#wAmt').value.trim().replace(',', '.'), comment = $('#wNote').value.trim();
+  const msg = t => { const m = $('#wMsg'); m.textContent = t; m.classList.add('bad'); };
+  if (!to) return msg('Who gets it? A @username or a TON address.');
+  if (!/^\d+(\.\d+)?$/.test(amount) || +amount <= 0) return msg('Enter an amount.');
+  W.busy = true; const go = $('#wGo'); go.disabled = true; go.textContent = 'Sending…';
+  try {
+    const r = await EW().send({ asset: a.id, to, amount, comment });
+    hap.ok(); renderWSend({ amount, to: r.to });
+  } catch (e) { msg(werr(e)); go.disabled = false; go.textContent = 'Send'; }
+  finally { W.busy = false; }
+}
+
+/* ---- Receive / Get eggs ---- */
+async function openRecv() {
+  hap.tap();
+  if (!LIVE) return toast('Your wallet opens inside Telegram');
+  if (!W.st || W.st.phase !== 'ready') return toast('Your wallet is starting, one moment…');
+  renderRecv(); openSheet('wRecvSheet');
+  try { const svg = await EW().qr(`ton://transfer/${W.st.address}`); const q = $('#wQr'); if (q) q.innerHTML = svg; } catch (_) {}
+}
+function renderRecv() {
+  const sh = $('#wRecvSheet'), st = W.st; if (!st) return;
+  const qr = ($('#wQr') || {}).innerHTML || '';
+  const cl = claimables(), pe = pendings();
+  sh.innerHTML = `<div class="sh"><button class="gbtn" data-x aria-label="Close">${X}</button><div class="ttl">Receive</div><span style="width:44px"></span></div>
+    <div class="sbody">
+      <div class="hdr" style="padding-top:8px">Get your eggs</div>
+      <div class="card" style="margin:0 16px">${cl.length ? cl.map(c => `<div class="row" style="cursor:default">${assetIcon(c.a, 30)}<div class="main"><div class="t">${c.a.k === 'egg' ? 'EGG' : TYPES[c.a.k].n}</div><div class="s">Earned, ready to move into your wallet</div></div><div class="earn" style="color:var(--green)">+${wfmt(c.v, c.a.d)}</div></div>`).join('')
+        : `<div class="row" style="cursor:default"><div class="main"><div class="s">${pe.length ? 'Your newest eggs are being written to the blockchain. They are ready in a minute.' : 'Everything you earned is already in your wallet. Hatch more eggs!'}</div></div></div>`}
+        ${pe.length && cl.length ? `<div class="row" style="cursor:default"><div class="main"><div class="s">${pe.map(p => `+${wfmt(p.v, p.a.d)} ${p.a.n}`).join(', ')} more in a minute</div></div></div>` : ''}</div>
+      <div style="padding:12px 16px 0"><button class="btn yolk" id="wClaim" style="width:100%" ${cl.length ? '' : 'disabled'}>Get eggs</button></div>
+      <div class="wnote" id="wRMsg" style="text-align:center"></div>
+      <div class="hdr">Your address</div>
+      <div class="card wqr" style="margin:0 16px"><div id="wQr">${qr}</div><div class="num waddr">${esc(st.address)}</div></div>
+      <div class="cta" style="margin-top:12px"><button class="btn sec" data-copy>Copy</button><button class="btn sec" data-share>Share</button></div>
+      <div class="ftr">Send only EGG, rare eggs and TON on the TON network to this address.</div>
+    </div>`;
+  sh.querySelector('[data-x]').onclick = () => closeSheet('wRecvSheet');
+  sh.querySelector('[data-copy]').onclick = () => { hap.tap(); try { navigator.clipboard.writeText(st.address); } catch (_) {} toast('Address copied'); };
+  sh.querySelector('[data-share]').onclick = () => { hap.tap(); EL.openLink(`https://t.me/share/url?url=${encodeURIComponent(st.explorer || st.address)}&text=${encodeURIComponent('My Egg wallet: ' + st.address)}`); };
+  $('#wClaim').onclick = async () => {
+    if (W.busy) return; W.busy = true; const b = $('#wClaim'); b.disabled = true; b.textContent = 'Getting your eggs…';
+    try { await EW().claim(); hap.ok(); confetti($('#confetti')); $('#wRMsg').classList.remove('bad'); $('#wRMsg').textContent = 'Done! They land in your wallet in a few seconds.'; b.textContent = 'On the way'; }
+    catch (e) { $('#wRMsg').classList.add('bad'); $('#wRMsg').textContent = werr(e); b.disabled = false; b.textContent = 'Get eggs'; }
+    finally { W.busy = false; }
+  };
+}
+$('#bWSend').addEventListener('click', () => openWSend());
+$('#bWRecv').addEventListener('click', () => openRecv());
+// links from the bot: ?w=recv opens Receive, ?w=send (with send=@user&amount=5) opens Send prefilled, once the wallet is ready
+{
+  const q = new URLSearchParams(location.search), want = q.get('w');
+  if (LIVE && want) {
+    let opened = false;
+    const go = () => {
+      if (opened || !W.st || W.st.phase !== 'ready') return; opened = true;
+      setTimeout(() => {
+        if (want === 'send') { openWSend('EGG'); if (q.get('send')) $('#wTo').value = q.get('send'); if (/^\d+(\.\d+)?$/.test(q.get('amount') || '')) $('#wAmt').value = q.get('amount'); }
+        else openRecv();
+      }, 300);
+    };
+    const ready = go;
+    window.addEventListener('eggwallet', go);
+    ready();
+  }
+}
+if (LIVE) import('/game/bridge.js?v=1').catch(() => { const el = $('#wallet'); if (el) el.innerHTML = '<div class="row"><div class="main"><div class="t">Wallet could not load</div><div class="s">Check your connection and reopen the app</div></div></div>'; });
+renderWallet(); renderHistory();
+
 /* ================= Telegram ================= */
 function tgInsets() { const sa = TG.safeAreaInset || {}, ca = TG.contentSafeAreaInset || {}; screen.style.setProperty('--safeTop', (sa.top || 0) + 'px'); screen.style.setProperty('--chromeH', (ca.top || 0) + 'px'); screen.style.setProperty('--safeBottom', ((sa.bottom || 0) + (ca.bottom || 0)) + 'px'); }
 function initTG() {
@@ -964,10 +1159,9 @@ async function loadEggs() {
     const t = []; if (st.unlimited) t.push('egg');
     for (const k of TYPE_KEYS) for (let i = 0; i < (st.tray[k] || 0); i++) t.push(k);
     S.tray.splice(0, S.tray.length, ...t); const ci = t.indexOf(cur); S.sel = ci >= 0 ? ci : 0;
-    LV.balances = st.balances; S.bal = EL.units(st.balances[1]);
-    roll($('#balV'), fmt(S.bal)); renderMeta(); renderTray();
+    LV.balances = st.balances; if (!W || !W.st || W.st.phase !== 'ready' || W.st.loading) { S.bal = EL.units(st.balances[1]); roll($('#balV'), fmt(S.bal)); } renderMeta(); renderTray();
     PENDING = st.pending.map(e => ({ who: 'me', kind: e.kind, sent: ago(e.at), left: e.backIn }));
-    HATCHED = st.hatched.map(h => ({ who: person(h.who, h.username), when: ago(h.at), amt: fmtK(h.amount, h.kind), k: h.kind, at: h.at }));
+    HATCHED = st.hatched.map(h => ({ who: person(h.who, h.username, h.name, h.photo), when: ago(h.at), amt: fmtK(h.amount, h.kind), k: h.kind, at: h.at }));
     renderLists();
     // a friend hatched one of my eggs since the last look: crack the egg on the Nest
     const newest = st.hatched[0];
@@ -1001,7 +1195,7 @@ async function loadAll() {
   await loadEggs();
   const [t, lb, st] = await Promise.allSettled([EL.call('tasks', {}), EL.call('leaderboard', { scope: 'week' }), EL.call('stats', {})]);
   if (t.status === 'fulfilled') LV.tasks = t.value;
-  if (lb.status === 'fulfilled') { LV.lb = lb.value; LV.rank = lb.value.me.rank; }
+  if (lb.status === 'fulfilled' && lb.value && lb.value.me) { LV.lb = lb.value; LV.rank = lb.value.me.rank; }
   if (st.status === 'fulfilled') LV.stats = st.value;
   await loadSquad();
   renderMe(); renderMeta(); renderTasks(); renderSquad(); if (tab === 'pStats') renderStats();
@@ -1022,4 +1216,5 @@ renderMe(); roll($('#balV'), fmt(S.bal)); renderMeta(); renderTray(); renderInli
 $('#iBal').value = S.bal;
 fit(); placeTab();
 document.fonts && document.fonts.ready.then(() => { placeTab(); });
+{ const b = document.getElementById('boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }
 })();

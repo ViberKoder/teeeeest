@@ -9,6 +9,9 @@ export const users = table('users', {
   address: text('address').unique(),
   // the @username Telegram reports for this account (lowercase, without @); lets transfers sent to @username find their owner
   username: text('username'),
+  // display name and avatar Telegram reports when the player opens the app (Mini App init data); shown in lists instead of "Player 1234"
+  name: text('name'),
+  photo: text('photo'),
   publicKey: text('public_key'),
   linkSig: text('link_sig'),
   // who invited this player (set once, from /start ref_<id>)
