@@ -10,7 +10,9 @@ import { findPost, publishPost } from '../lib/posts.js';
 import { computeStats } from '../lib/stats.js';
 import { esc, isAdmin } from '../lib/telegram.js';
 
-const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: APP_URL + query } }]] });
+const openWallet = (text = 'Open wallet', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: APP_URL + (query ? query + '&wallet=1' : '?wallet=1') } }]] });
+// the game is the main screen; the wallet (keys, claims, transfers) is one tap away inside it
+const openGame = (text = '🥚 Play Egg', query = '') => ({ inline_keyboard: [[{ text, web_app: { url: `${APP_URL}game/index.html${query}` } }], [{ text: 'Wallet', web_app: { url: `${APP_URL}?wallet=1` } }]] });
 const say = (chat_id, text, reply_markup) => api.sendMessage({ chat_id, text, parse_mode: 'HTML', reply_markup, link_preview_options: { is_disabled: true } });
 const USER = /^@?([A-Za-z][A-Za-z0-9_]{4,31})$/;
 
@@ -65,16 +67,16 @@ export default async function (m) {
     const sq = /^squad_(\d{1,9})$/.exec(p)?.[1];
     if (sq) {
       const row = await db.get(sql`SELECT name FROM squads WHERE id = ${Number(sq)}`);
-      if (row) return say(m.chat.id, `You are invited to the squad <b>${esc(row.name)}</b>. Hatch together: the best squads of the week win EGG.`, openWallet('Open squad', `?squad=${Number(sq)}`));
+      if (row) return say(m.chat.id, `You are invited to the squad <b>${esc(row.name)}</b>. Hatch together: the best squads of the week win EGG.`, openGame('Open squad', `?squad=${Number(sq)}`));
     }
     return say(
       m.chat.id,
-      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• Join or create a <b>squad</b> in the app: the best squads of the week win EGG\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
-      openWallet(),
+      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Eggs drop into your tray: sometimes a <b>golden</b> 🌕, <b>Cocoon</b> 🦋 or <b>diamond</b> 💎 egg. Rare eggs pay their own tokens\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• Join or create a <b>squad</b> in the app: the best squads of the week win EGG\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
+      openGame(),
     );
   }
   if (cmd === '/balance' || cmd === '/me') {
-    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nSend a friend an egg: type @${BOT_USERNAME} in any chat.`, openWallet());
+    return say(m.chat.id, `You have earned <b>${fmtEgg(await balanceOf(m.from.id))} EGG</b>.\nSend a friend an egg: type @${BOT_USERNAME} in any chat.`, openGame());
   }
 
   // ---- admins ----
@@ -85,7 +87,7 @@ export default async function (m) {
     const lines = [...new Set(emojiIds)].map((id) => `<tg-emoji emoji-id="${id}">🥚</tg-emoji> <code>${id}</code>`);
     return say(m.chat.id, `Custom emoji ids (paste into Admin → Eggs):\n${lines.join('\n')}`);
   }
-  if (cmd === '/admin' && (await isAdmin(m.from.id))) return say(m.chat.id, 'Admin panel — token, game settings, posts, players. Every action is logged.', openWallet('Open admin panel', 'admin/'));
+  if (cmd === '/admin' && (await isAdmin(m.from.id))) return say(m.chat.id, 'Admin panel — token, game settings, posts, players. Every action is logged.', { inline_keyboard: [[{ text: 'Open admin panel', web_app: { url: `${APP_URL}admin/` } }]] });
   if (cmd === '/post' && (await isAdmin(m.from.id))) {
     let caption = text.slice(cmd0.length).trim();
     let target = null;
