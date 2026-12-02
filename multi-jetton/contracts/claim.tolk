@@ -28,15 +28,14 @@ fun map<Uint32, coins>.setBalance(mutate self, kindId: Uint32, value: int) {
 
 // Claim by "mintless" proof: credits (cumulative - already claimed) for every kind in the owner's leaf.
 // Everything is reverted (the whole transaction fails) if anything is wrong.
-// Returns the number of kinds that were credited.
-fun applyClaim(
-    mutate balances: map<uint32, coins>,
+// Returns the per-kind amounts still to be reserved (empty = nothing new).
+fun prepareClaim(
     mutate st: ClaimState,
     payload: cell,
     ownerAddress: address,
     minterAddress: address,
     certKey: uint256,
-): int {
+): map<uint32, coins> {
     val cp = ClaimPayload.fromCell(payload, { throwIfOpcodeDoesNotMatch: Errors.InvalidOp });
     var root = st.root;
     var epoch = st.epoch;
@@ -82,7 +81,9 @@ fun applyClaim(
     assert (blockchain.now() >= leaf.startFrom) throw Errors.ClaimNotStarted;
     assert (blockchain.now() <= leaf.expiredAt) throw Errors.ClaimExpired;
 
-    var credited = 0;
+    // nothing is credited here: only the not yet claimed part is computed. The minter must reserve it first
+    // (it enforces maxSupply), then ClaimGrant credits it.
+    var deltas: map<uint32, coins> = [];
     var entry = leaf.amounts.findFirst();
     while (entry.isFound) {
         val kindId = entry.getKey();
@@ -90,14 +91,12 @@ fun applyClaim(
         val prev = st.claimed.balanceOf(kindId);
         // a leaf that shows LESS than already claimed is ignored for that kind (never blocks the user)
         if (cumulative > prev) {
-            balances.setBalance(kindId, balances.balanceOf(kindId) + (cumulative - prev));
-            st.claimed.set(kindId, cumulative);
-            credited += 1;
+            deltas.set(kindId, cumulative - prev);
         }
         entry = leaf.amounts.iterateNext(entry);
     }
 
     st.root = root;
     st.epoch = epoch;
-    return credited;
+    return deltas;
 }

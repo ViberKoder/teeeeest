@@ -7,7 +7,7 @@
 ```bash
 export PATH="$HOME/.acton/bin:$PATH"
 acton build
-acton test          # 67 тестов
+acton test          # 75 тестов
 acton check && acton fmt --check
 ```
 

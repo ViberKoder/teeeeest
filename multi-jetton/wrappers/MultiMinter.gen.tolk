@@ -131,6 +131,24 @@ fun MultiMinter.sendConvertRevert(
     return net.send(from, genericMsg);
 }
 
+fun MultiMinter.sendClaimReserve(
+    self,
+    from: address,
+    queryId: uint64,
+    owner: address,
+    deltas: map<uint32, coins>,
+    resume: cell,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: ClaimReserve { queryId, owner, deltas, resume },
+    });
+    return net.send(from, genericMsg);
+}
+
 fun MultiMinter.sendRequestWalletAddress(
     self,
     from: address,

@@ -212,6 +212,22 @@ struct (0xf51c6557) ClaimPayload {
     proof: cell
 }
 
+// wallet -> minter: reserve (count into totalSupply, respecting maxSupply) newly claimable amounts.
+// `resume` is the original user message (transfer/burn/convert) that the wallet re-executes after the grant.
+struct (0x5c1a1001) ClaimReserve {
+    queryId: uint64
+    owner: address
+    deltas: map<uint32, coins>
+    resume: cell
+}
+
+// minter -> wallet: per kind either the whole requested delta or nothing (cap reached / kind unknown)
+struct (0x5c1a1002) ClaimGrant {
+    queryId: uint64
+    granted: map<uint32, coins>
+    resume: cell
+}
+
 // tree leaf, key = owner address (267 bits); amounts are CUMULATIVE per kind
 struct AirdropLeaf {
     startFrom: uint48

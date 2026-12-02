@@ -22,9 +22,18 @@ type AllowedMessageToWallet =
     | AskToConvert
     | InternalTransferStep
     | ConvertApply
+    | ClaimGrant
     | TopUpGrams
 
-type BounceOpToHandle = InternalTransferStep | BurnNotificationForMinter | ConvertRequest
+type BounceOpToHandle =
+    | InternalTransferStep
+    | BurnNotificationForMinter
+    | ConvertRequest
+    | ClaimReserve
+    | AskToTransfer
+    | AskToTransferBatch
+    | AskToBurn
+    | AskToConvert
 
 // When a message we sent bounced, give the tokens back (queryId, kindId, amount come first in both).
 fun onBouncedMessage(in: InMessageBounced) {
@@ -40,7 +49,46 @@ fun onBouncedMessage(in: InMessageBounced) {
         ConvertRequest => {
             // nothing was debited when the request was sent: the returned TON just stays on the wallet
         }
+        ClaimReserve => {
+            // the minter did not process the reservation: unlock the claim so that it can be retried
+            var storage = WalletStorage.load();
+            var st = storage.claim.load();
+            if (st.pendingId == msg.queryId) {
+                st.pendingId = 0;
+                storage.claim = st.toCell();
+                storage.save();
+            }
+        }
+        AskToTransfer => {
+            // the re-executed (post-claim) operation failed: tokens stay credited, TON goes back to the owner
+            refundAllToOwner(in.valueCoins);
+        }
+        AskToTransferBatch => {
+            // the re-executed (post-claim) operation failed: tokens stay credited, TON goes back to the owner
+            refundAllToOwner(in.valueCoins);
+        }
+        AskToBurn => {
+            // the re-executed (post-claim) operation failed: tokens stay credited, TON goes back to the owner
+            refundAllToOwner(in.valueCoins);
+        }
+        AskToConvert => {
+            // the re-executed (post-claim) operation failed: tokens stay credited, TON goes back to the owner
+            refundAllToOwner(in.valueCoins);
+        }
     }
+}
+
+fun refundAllToOwner(valueCoins: coins) {
+    val storage = WalletStorage.load();
+    reserveBeforeMessageValue(valueCoins);
+    val refund = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: storage.ownerAddress,
+        value: 0,
+        body: ReturnExcessesBack { queryId: 0 },
+    });
+    // SAFETY: only what is above the storage reserve leaves the wallet (the bounced value of the failed self message)
+    refund.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
 }
 
 fun restoreBalance(kindId: uint32, amount: coins) {
@@ -60,22 +108,71 @@ fun reserveBeforeMessageValue(valueCoins: coins) {
     );
 }
 
-// Runs the optional claim payload against the in-memory storage; returns count of credited kinds.
-fun WalletStorage.claimIfAny(mutate self, payload: cell?): int {
-    if (payload == null) {
-        return 0;
+// Verifies the optional claim payload. When something new is claimable it is NOT credited here:
+// the wallet asks the minter to reserve it (hard maxSupply), remembers the request (pendingId) and
+// returns true - the caller must stop. The original message travels along and is re-executed
+// after ClaimGrant, so the player still does one single transfer.
+fun WalletStorage.startClaimIfNeeded(
+    mutate self,
+    senderAddress: address,
+    valueCoins: coins,
+    fwdFee: int,
+    body: slice,
+    payload: cell?,
+): bool {
+    if (payload == null || senderAddress == contract.getAddress()) {
+        // (a message from ourselves is the post-grant re-execution: it never claims again)
+        return false;
     }
     var st = self.claim.load();
-    val credited = applyClaim(
-        mutate self.balances,
+    if (st.pendingId != 0) {
+        // a reservation is in flight: this operation runs with the current balances
+        return false;
+    }
+    val deltas = prepareClaim(
         mutate st,
         payload,
         self.ownerAddress,
         self.minterAddress,
         self.certKey,
     );
+    if (deltas.isEmpty()) {
+        self.claim = st.toCell();
+        return false;
+    }
+    var kinds = 0;
+    var it = deltas.findFirst();
+    while (it.isFound) {
+        kinds += 1;
+        it = deltas.iterateNext(it);
+    }
+    assert (
+        valueCoins >
+        calcClaimRoundTripCost(fwdFee, kinds, getGasConsumedAtTheMoment()) +
+        calcMinimalTransferAmount(0, fwdFee, 1, 0)
+    ) throw Errors.NotEnoughGas;
+    val id = blockchain.logicalTime();
+    st.pendingId = id;
     self.claim = st.toCell();
-    return credited;
+    self.save();
+    val reserveMsg = createMessage({
+        bounce: BounceMode.Only256BitsOfBody,
+        dest: self.minterAddress,
+        value: 0,
+        body: ClaimReserve {
+            queryId: id,
+            owner: self.ownerAddress,
+            deltas,
+            resume: beginCell().storeSlice(body).endCell(),
+        },
+    });
+    reserveMsg.send(SEND_MODE_CARRY_ALL_REMAINING_MESSAGE_VALUE | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
+    return true;
+}
+
+fun assertIsOwnerOrSelf(sender: address, owner: address) {
+    // the wallet itself re-executes the owner's message after a claim grant
+    assert (sender == owner || sender == contract.getAddress()) throw Errors.NotOwner;
 }
 
 fun emptyPayload(): ForwardPayloadRemainder {
@@ -147,8 +244,18 @@ fun onInternalMessage(in: InMessage) {
             assert (msg.amount > 0) throw Errors.BadAmount;
 
             var storage = WalletStorage.load();
-            assert (in.senderAddress == storage.ownerAddress) throw Errors.NotOwner;
-            storage.claimIfAny(msg.customPayload);
+            assertIsOwnerOrSelf(in.senderAddress, storage.ownerAddress);
+            if (
+                storage.startClaimIfNeeded(
+                    in.senderAddress,
+                    in.valueCoins,
+                    in.originalForwardFee,
+                    in.body,
+                    msg.customPayload,
+                )
+            ) {
+                return;
+            }
             checkAmountIsEnoughToTransfer(
                 in.valueCoins,
                 msg.forwardTonAmount,
@@ -194,8 +301,18 @@ fun onInternalMessage(in: InMessage) {
             assert (!msg.items.isEmpty()) throw Errors.BadAmount;
 
             var storage = WalletStorage.load();
-            assert (in.senderAddress == storage.ownerAddress) throw Errors.NotOwner;
-            storage.claimIfAny(msg.customPayload);
+            assertIsOwnerOrSelf(in.senderAddress, storage.ownerAddress);
+            if (
+                storage.startClaimIfNeeded(
+                    in.senderAddress,
+                    in.valueCoins,
+                    in.originalForwardFee,
+                    in.body,
+                    msg.customPayload,
+                )
+            ) {
+                return;
+            }
 
             // 1) validate + debit everything, count items
             var count = 0;
@@ -271,9 +388,19 @@ fun onInternalMessage(in: InMessage) {
 
         AskToBurn => {
             var storage = WalletStorage.load();
-            assert (in.senderAddress == storage.ownerAddress) throw Errors.NotOwner;
+            assertIsOwnerOrSelf(in.senderAddress, storage.ownerAddress);
             assert (msg.amount > 0) throw Errors.BadAmount;
-            storage.claimIfAny(msg.customPayload);
+            if (
+                storage.startClaimIfNeeded(
+                    in.senderAddress,
+                    in.valueCoins,
+                    in.originalForwardFee,
+                    in.body,
+                    msg.customPayload,
+                )
+            ) {
+                return;
+            }
             checkAmountIsEnoughToBurn(
                 in.valueCoins,
                 in.originalForwardFee,
@@ -303,8 +430,18 @@ fun onInternalMessage(in: InMessage) {
 
         AskToConvert => {
             var storage = WalletStorage.load();
-            assert (in.senderAddress == storage.ownerAddress) throw Errors.NotOwner;
-            storage.claimIfAny(msg.customPayload);
+            assertIsOwnerOrSelf(in.senderAddress, storage.ownerAddress);
+            if (
+                storage.startClaimIfNeeded(
+                    in.senderAddress,
+                    in.valueCoins,
+                    in.originalForwardFee,
+                    in.body,
+                    msg.customPayload,
+                )
+            ) {
+                return;
+            }
             checkAmountIsEnoughToConvert(
                 in.valueCoins,
                 in.originalForwardFee,
@@ -374,6 +511,36 @@ fun onInternalMessage(in: InMessage) {
             }
         }
 
+        ClaimGrant => {
+            var storage = WalletStorage.load();
+            assert (in.senderAddress == storage.minterAddress) throw Errors.NotValidWallet;
+            var st = storage.claim.load();
+            // a stale / unexpected grant is ignored (it must never credit twice)
+            if (st.pendingId == 0 || st.pendingId != msg.queryId) {
+                return;
+            }
+            var it = msg.granted.findFirst();
+            while (it.isFound) {
+                val kindId = it.getKey();
+                val amount = it.loadValue();
+                storage.balances.setBalance(kindId, storage.balances.balanceOf(kindId) + amount);
+                st.claimed.set(kindId, st.claimed.balanceOf(kindId) + amount);
+                it = msg.granted.iterateNext(it);
+            }
+            st.pendingId = 0;
+            storage.claim = st.toCell();
+            storage.save();
+            // re-execute the original operation as a message from ourselves (separate transaction:
+            // if it fails, the credit stays and the TON is refunded to the owner through the bounce)
+            val resumeMsg = createMessage({
+                bounce: BounceMode.Only256BitsOfBody,
+                dest: contract.getAddress(),
+                value: 0,
+                body: msg.resume,
+            });
+            resumeMsg.send(SEND_MODE_CARRY_ALL_REMAINING_MESSAGE_VALUE);
+        }
+
         TopUpGrams => {
             // just accept grams
         }
@@ -404,5 +571,9 @@ get fun get_claimed(kindId: uint32): int {
 
 get fun get_claim_state(): ClaimStateReply {
     val st = WalletStorage.load().claim.load();
-    return { root: st.root, epoch: st.epoch };
+    return {
+        root: st.root,
+        epoch: st.epoch,
+        pendingId: st.pendingId,
+    };
 }

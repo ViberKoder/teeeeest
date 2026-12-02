@@ -8,58 +8,13 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/errors"
+import "@contracts/fees"
 import "@contracts/messages"
 import "@contracts/storage"
 import "@contracts/utils"
 import "@wrappers/MultiMinter.gen"
 import "@wrappers/MultiWallet.gen"
 import "test-utils"
-
-// Sends a transfer that carries the claim payload; also deploys the sender's wallet if it does not exist yet
-// (a mintless user has no wallet before the first transfer: the StateInit travels with the message).
-fun claimTransfer(
-    env: Env,
-    owner: address,
-    kindId: uint32,
-    amount: coins,
-    to: address,
-    payload: cell?,
-    value: coins = 600000000,
-): SendResultList {
-    val deployDest = calcDeployedWallet(
-        owner,
-        env.minter.address,
-        env.cold.publicKey,
-        build("MultiWallet"),
-    );
-    val msg = createMessage({
-        bounce: true,
-        value,
-        dest: deployDest,
-        body: AskToTransfer {
-            queryId: 0,
-            kindId,
-            amount,
-            transferRecipient: to,
-            sendExcessesTo: owner,
-            customPayload: payload,
-            forwardTonAmount: 0,
-            forwardPayload: beginCell().storeUint(0, 1).toSlice(),
-        },
-    });
-    return net.send(owner, msg);
-}
-
-fun oneLeafTree(env: Env, aliceAmounts: map<uint32, coins>): map<address, AirdropLeaf> {
-    var tree: map<address, AirdropLeaf> = [];
-    tree.set(env.alice.address, leafOf(aliceAmounts));
-    tree.set(env.bob.address, leafOf(amounts1(EGG, 7 * ONE)));
-    return tree;
-}
-
-fun payloadFor(env: Env, tree: map<address, AirdropLeaf>, epoch: uint32): cell {
-    return claimPayload(makeVoucher(env, epoch, treeRoot(tree)), fullProof(tree));
-}
 
 // ---------------------------------------------------------------- happy path
 
@@ -83,8 +38,12 @@ get fun `test claim: first transfer deploys the wallet and credits every kind of
     expect(a.getClaimState().epoch).toEqual(1);
     expect(a.getClaimState().root).toEqual(treeRoot(tree));
     expect(kindBalance(walletOf(env, env.bob.address), EGG)).toEqual(10 * ONE);
-    // the minter was not involved at all (no hot-spot contract on the claim path)
-    expect(res).toNotHaveTx({ to: env.minter.address });
+    // the claim went through the minter: it reserved the amounts inside the supply
+    expect(res).toHaveSuccessfulTx<ClaimReserve>({ to: env.minter.address });
+    expect(res).toHaveSuccessfulTx<ClaimGrant>({ to: a.address });
+    expect(supplyOf(env, EGG)).toEqual(100 * ONE);
+    expect(supplyOf(env, GOLD)).toEqual(3 * ONE);
+    expect(a.getClaimState().pendingId).toEqual(0);
 }
 
 get fun `test claim: new epoch credits only the delta, replay of the same payload credits nothing`() {
@@ -625,7 +584,7 @@ get fun `test claim: a decreased cumulative amount is ignored and never blocks t
     expect(a.getClaimed(EGG)).toEqual(100 * ONE);
 }
 
-get fun `test claim: atomic - a failing transfer also reverts the claim`() {
+get fun `test claim: a failing transfer after the claim keeps the claim (credited once), transfer fails`() {
     val env = setupEnv();
     mintOk(env, EGG, ONE, env.alice.address); // wallet exists
     val tree = oneLeafTree(env, amounts1(EGG, 5 * ONE));
@@ -639,12 +598,14 @@ get fun `test claim: atomic - a failing transfer also reverts the claim`() {
         env.bob.address,
         payloadFor(env, tree, 1),
     );
-    expect(res).toHaveFailedTx<AskToTransfer>({ from: env
-            .alice
-            .address, to: a.address, exitCode: Errors.BalanceError });
-    expect(kindBalance(a, EGG)).toEqual(ONE);
-    expect(a.getClaimed(EGG)).toEqual(0);
-    expect(a.getClaimState().epoch).toEqual(0);
+    // the claim is a separate step: it stays credited, the transfer itself fails and the TON is returned
+    expect(
+        res,
+    ).toHaveFailedTx<AskToTransfer>({ from: a.address, to: a.address, exitCode: Errors.BalanceError });
+    expect(kindBalance(a, EGG)).toEqual(6 * ONE);
+    expect(a.getClaimed(EGG)).toEqual(5 * ONE);
+    expect(supplyOf(env, EGG)).toEqual(6 * ONE);
+    expect(kindBalance(walletOf(env, env.bob.address), EGG)).toEqual(0);
     // sending what is available after the claim works
     expect(
         transferKind(
@@ -694,7 +655,7 @@ get fun `test claim: garbage custom payload is rejected`() {
     });
 }
 
-get fun `test claim: balance overflow past 2^120 reverts the whole transaction`() {
+get fun `test claim: a claim that would overflow the supply (2^120) is not granted, the rest of the operation still runs`() {
     val env = setupEnv();
     val nearMax = (1 << 120) - 10;
     mintOk(env, OBSIDIAN, nearMax, env.alice.address);
@@ -708,11 +669,10 @@ get fun `test claim: balance overflow past 2^120 reverts the whole transaction`(
         env.bob.address,
         payloadFor(env, tree, 1),
     );
-    expect(res).toHaveFailedTx<AskToTransfer>({ from: env
-            .alice
-            .address, to: a.address, exitCode: 5 });
-    expect(kindBalance(a, OBSIDIAN)).toEqual(nearMax);
+    expect(res).toHaveAllSuccessfulTxs();
+    expect(kindBalance(a, OBSIDIAN)).toEqual(nearMax - 1);
     expect(a.getClaimed(OBSIDIAN)).toEqual(0);
+    expect(supplyOf(env, OBSIDIAN)).toEqual(nearMax);
 }
 
 get fun `test claim: gas with many kinds in one leaf`() {
@@ -724,6 +684,11 @@ get fun `test claim: gas with many kinds in one leaf`() {
         i += 1;
     }
     amounts.set(EGG, 5 * ONE);
+    i = 0;
+    while (i < 40) {
+        expect(registerKind(env, 100 + i, 0, 9)).toHaveAllSuccessfulTxs();
+        i += 1;
+    }
     val tree = oneLeafTree(env, amounts);
     val res = claimTransfer(
         env,
@@ -772,6 +737,11 @@ get fun `test claim: the largest possible leaf (all kinds) fits into the 1M gas 
     val a = walletOf(env, env.alice.address);
     expect(kindBalance(a, 7000 + MAX_KINDS - 6)).toEqual(123456789 + MAX_KINDS - 6);
     val gas = res.getUsedGas<AskToTransfer>({ to: a.address });
+    val gMinter = res.getUsedGas<ClaimReserve>({ to: env.minter.address });
+    val gGrant = res.getUsedGas<ClaimGrant>({ to: a.address });
+    println("ALL kinds: minter reserve gas =", gMinter, " wallet grant gas =", gGrant);
+    expect(gMinter).toBeLess(GAS_CLAIM_MINTER_BASE + MAX_KINDS * GAS_CLAIM_MINTER_PER_KIND);
+    expect(gGrant).toBeLess(GAS_CLAIM_GRANT_BASE + MAX_KINDS * GAS_CLAIM_GRANT_PER_KIND);
     println("claim of ALL", MAX_KINDS, "kinds + transfer + wallet deploy: gas =", gas);
     expect(gas).toBeLess(700000);
     // the next claim of the same wallet (all kinds grow again) must also fit

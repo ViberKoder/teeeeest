@@ -20,6 +20,7 @@ type AllowedMessageToMinter =
     | BurnNotificationForMinter
     | ConvertRequest
     | ConvertRevert
+    | ClaimReserve
     | RequestWalletAddress
     | RegisterKind
     | SetRecipe
@@ -114,6 +115,51 @@ fun onInternalMessage(in: InMessage) {
                 },
             });
             deployMsg.send(SEND_MODE_PAY_FEES_SEPARATELY | SEND_MODE_BOUNCE_ON_ACTION_FAIL);
+        }
+
+        ClaimReserve => {
+            var storage = MinterStorage.load();
+            assert (
+                in.senderAddress ==
+                calcWalletAddress(
+                    msg.owner,
+                    contract.getAddress(),
+                    storage.certKey,
+                    multiWalletCompiledCode(),
+                )
+            ) throw Errors.NotValidWallet;
+            // per kind: the whole delta or nothing. maxSupply is checked against EVERYTHING in circulation
+            // (minted + claimed + converted - burned), so the cap holds for claims too.
+            var granted: map<uint32, coins> = [];
+            var it = msg.deltas.findFirst();
+            while (it.isFound) {
+                val kindId = it.getKey();
+                val delta = it.loadValue();
+                val kind = storage.kinds.get(kindId);
+                if (kind.isFound) {
+                    val info = kind.loadValue();
+                    if (
+                        info.totalSupply + delta <= MAX_COINS &&
+                        (info.maxSupply == 0 || info.totalSupply + delta <= info.maxSupply)
+                    ) {
+                        storage.addSupply(kindId, delta);
+                        granted.set(kindId, delta);
+                    }
+                }
+                it = msg.deltas.iterateNext(it);
+            }
+            storage.save();
+            val grantMsg = createMessage({
+                bounce: BounceMode.NoBounce,
+                dest: in.senderAddress,
+                value: 0,
+                body: ClaimGrant {
+                    queryId: msg.queryId,
+                    granted,
+                    resume: msg.resume,
+                },
+            });
+            grantMsg.send(SEND_MODE_CARRY_ALL_REMAINING_MESSAGE_VALUE);
         }
 
         BurnNotificationForMinter => {

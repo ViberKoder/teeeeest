@@ -255,7 +255,7 @@ get fun `test convert: recipe validation and admin only`() {
     expect(env.minter.getMinterData().convertEnabled).toBeFalse();
 }
 
-get fun `test convert: converting tokens that were claimed (not in supply) never underflows supply`() {
+get fun `test convert: converting tokens that were claimed (not in supply) counts in supply, nothing underflows`() {
     val env = setupEnv();
     expect(
         setRecipe(
@@ -285,7 +285,9 @@ get fun `test convert: converting tokens that were claimed (not in supply) never
     expect(res).toHaveAllSuccessfulTxs();
     expect(kindBalance(a, EGG)).toEqual(105 * ONE - 50 * ONE); // 5 minted + 100 claimed - 50
     expect(kindBalance(a, GOLD)).toEqual(5 * ONE);
-    expect(supplyOf(env, EGG)).toEqual(0);                     // clamped at zero instead of failing
+    expect(supplyOf(env, EGG)).toEqual(
+        55 * ONE,
+    );                                                         // 5 minted + 100 claimed - 50 (claims count in supply now)
     expect(supplyOf(env, GOLD)).toEqual(5 * ONE);
 }
 

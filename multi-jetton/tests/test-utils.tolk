@@ -1,10 +1,12 @@
 import "@stdlib/exotic-cells"
+import "@acton/build"
 import "@acton/crypto"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/messages"
 import "@contracts/storage"
+import "@contracts/utils"
 import "@wrappers/MultiMinter.gen"
 import "@wrappers/MultiWallet.gen"
 
@@ -266,4 +268,50 @@ fun sendBatch(
         inlineEmpty(),
         { value },
     );
+}
+
+// Sends a transfer that carries the claim payload; also deploys the sender's wallet if it does not exist yet
+// (a mintless user has no wallet before the first transfer: the StateInit travels with the message).
+fun claimTransfer(
+    env: Env,
+    owner: address,
+    kindId: uint32,
+    amount: coins,
+    to: address,
+    payload: cell?,
+    value: coins = 600000000,
+): SendResultList {
+    val deployDest = calcDeployedWallet(
+        owner,
+        env.minter.address,
+        env.cold.publicKey,
+        build("MultiWallet"),
+    );
+    val msg = createMessage({
+        bounce: true,
+        value,
+        dest: deployDest,
+        body: AskToTransfer {
+            queryId: 0,
+            kindId,
+            amount,
+            transferRecipient: to,
+            sendExcessesTo: owner,
+            customPayload: payload,
+            forwardTonAmount: 0,
+            forwardPayload: beginCell().storeUint(0, 1).toSlice(),
+        },
+    });
+    return net.send(owner, msg);
+}
+
+fun oneLeafTree(env: Env, aliceAmounts: map<uint32, coins>): map<address, AirdropLeaf> {
+    var tree: map<address, AirdropLeaf> = [];
+    tree.set(env.alice.address, leafOf(aliceAmounts));
+    tree.set(env.bob.address, leafOf(amounts1(EGG, 7 * ONE)));
+    return tree;
+}
+
+fun payloadFor(env: Env, tree: map<address, AirdropLeaf>, epoch: uint32): cell {
+    return claimPayload(makeVoucher(env, epoch, treeRoot(tree)), fullProof(tree));
 }

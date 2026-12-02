@@ -214,6 +214,23 @@ fun MultiWallet.sendConvertApply(
     return net.send(from, genericMsg);
 }
 
+fun MultiWallet.sendClaimGrant(
+    self,
+    from: address,
+    queryId: uint64,
+    granted: map<uint32, coins>,
+    resume: cell,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: ClaimGrant { queryId, granted, resume },
+    });
+    return net.send(from, genericMsg);
+}
+
 fun MultiWallet.sendTopUpGrams(self, from: address, config: SendParams = {}): SendResultList {
     val genericMsg = createMessage({
         bounce: config.bounce,

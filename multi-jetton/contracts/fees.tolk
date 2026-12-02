@@ -14,6 +14,11 @@ const MIN_STORAGE_DURATION = 5 * 365 * 24 * 3600 // 5 years
 const GAS_WALLET_SEND_REST = 22000 // transfer/convert/burn work after the claim part
 const GAS_WALLET_RECEIVE = 22000 // credit on the receiving wallet (incl. dict update + notification)
 const GAS_BURN_NOTIFICATION = 20000 // minter side of burn
+const GAS_CLAIM_MINTER_BASE = 25000 // minter side of a claim reservation
+const GAS_CLAIM_MINTER_PER_KIND = 12500
+const GAS_CLAIM_GRANT_BASE = 20000 // wallet side of ClaimGrant
+const GAS_CLAIM_GRANT_PER_KIND = 8500
+const GAS_CLAIM_RESUME_VERIFY = 15000 // the re-executed message skips the claim and only pays dispatch
 const GAS_MINTER_CONVERT = 30000 // minter side of convert (request + apply handling on wallet)
 
 fun calculateWalletMinStorageFee(): coins {
@@ -75,4 +80,15 @@ fun checkAmountIsEnoughToConvert(msgValue: int, fwdFee: int, gasConsumedSoFar: i
         calculateGasFee(MY_WORKCHAIN, GAS_MINTER_CONVERT) +
         calculateWalletMinStorageFee();
     assert (msgValue > minAmount) throw Errors.NotEnoughGas;
+}
+
+// extra TON the claim round trip (wallet -> minter -> wallet -> wallet) needs on top of a plain operation
+fun calcClaimRoundTripCost(fwdFee: int, kindsCount: int, gasConsumedSoFar: int): int {
+    return 6 * fwdFee +
+        calculateGasFee(
+            MY_WORKCHAIN,
+            gasConsumedSoFar + GAS_CLAIM_MINTER_BASE + GAS_CLAIM_GRANT_BASE +
+                GAS_CLAIM_RESUME_VERIFY +
+                kindsCount * (GAS_CLAIM_MINTER_PER_KIND + GAS_CLAIM_GRANT_PER_KIND),
+        );
 }

@@ -3,6 +3,7 @@
 // kind_id with bit 31 set is soulbound (cannot be transferred, only minted/claimed/burned)
 const SOULBOUND_BIT = 0x80000000
 // a claim touches every kind of the owner's leaf (~7.5k gas per kind, tx gas limit is 1M units; worst case measured in tests/claim.test.tolk)
+const MAX_COINS = (1 << 120) - 1
 const MAX_KINDS = 48
 const MAX_BATCH_ITEMS = 16
 const MAX_CONVERT_TIMES = 1000000
@@ -38,6 +39,7 @@ struct ClaimState {
     claimed: map<uint32, coins> // cumulative amount already credited per kind
     root: uint256               // cached merkle root (last verified voucher)
     epoch: uint32
+    pendingId: uint64           // 0 = no claim reservation in flight; else the id (logical time) of the request
 }
 
 struct WalletStorage {
@@ -69,6 +71,7 @@ fun emptyClaimState(): ClaimState {
         claimed: [],
         root: 0,
         epoch: 0,
+        pendingId: 0,
     };
 }
 
@@ -100,6 +103,7 @@ struct RecipeReply {
 struct ClaimStateReply {
     root: uint256
     epoch: uint32
+    pendingId: uint64
 }
 
 struct MinterDataReply {
