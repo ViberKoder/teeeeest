@@ -124,6 +124,35 @@ a.tr:hover { background: var(--surface); border-radius: 12px; }
 .tiles b { display: block; font-size: 24px; font-weight: 500; word-break: break-all; } .tiles span { font-size: 13px; color: var(--muted); }
 .feed { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 11px 4px; border-top: 1px solid var(--border); }
 
+/* ---- rare eggs (SFT) ---- */
+.lead { font-size: 15px; line-height: 1.55; color: var(--muted); margin: 0 0 16px; max-width: 760px; } .lead b { color: var(--text); font-weight: 500; }
+.kicon { display: inline-grid; place-items: center; flex: none; object-fit: contain; vertical-align: middle; }
+.amt { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .amt b { font-weight: 500; }
+.amts { display: inline-flex; flex-wrap: wrap; gap: 6px 12px; justify-content: flex-end; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kind { --kc: #ccc; display: grid; gap: 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 16px; border-radius: 18px; border: 1px solid var(--border); background: linear-gradient(160deg, color-mix(in srgb, var(--kc) 22%, transparent), var(--surface) 70%); }
+.kind:hover { border-color: var(--ink); } .kind.on { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(16, 35, 26, 0.12); }
+.kind .kn b { display: block; font-size: 17px; font-weight: 500; } .kind .kn span { font-size: 12px; color: var(--muted); }
+.kind .ks { display: flex; justify-content: space-between; font-size: 14px; } .kind .ks span { color: var(--muted); } .kind .ks b { font-weight: 500; }
+.kind .pbar { width: 100%; margin: 0; } .kind .pbar i { background: color-mix(in srgb, var(--kc) 70%, var(--ink)); }
+.tr.hold { grid-template-columns: 44px 1fr 2fr; }
+.tr.ev { grid-template-columns: 90px 1fr auto; }
+.tr .what { min-width: 0; overflow-wrap: anywhere; } .tr .what .tag { margin-right: 4px; }
+.cmt { font-style: normal; color: var(--muted); }
+.tiles.kindtiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.tiles.kindtiles div { display: grid; gap: 4px; background: linear-gradient(160deg, color-mix(in srgb, var(--kc) 20%, transparent), var(--surface) 75%); }
+.note { font-size: 14px; color: var(--muted); margin: 10px 0; }
+.sum { margin-top: 14px; } .sum h4 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; margin: 0 0 6px; }
+.sum ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 16px; }
+.trace { display: grid; }
+.trace-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; padding: 10px 0 10px calc(var(--d) * 22px); border-top: 1px solid var(--border); align-items: start; }
+.trace-row.focus { background: var(--surface); border-radius: 12px; }
+.trace-row .tl .dot { width: 12px; height: 12px; margin-top: 5px; }
+.trace-row .th1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .trace-row .th1 b { font-weight: 500; }
+.trace-row .th2, .trace-row .th3 { font-size: 14px; margin-top: 3px; overflow-wrap: anywhere; } .trace-row .th3 .tag { margin-left: 6px; }
+.trace-row .th4 { font-size: 12px; white-space: nowrap; }
+.hint { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+
 footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 14px; line-height: 1.6; }
 footer > div:first-child { max-width: 600px; } footer b { color: var(--text); font-weight: 500; }
 .links { display: flex; gap: 18px; } .links a { color: var(--link); }
@@ -138,6 +167,9 @@ footer > div:first-child { max-width: 600px; } footer b { color: var(--text); fo
   .tr { grid-template-columns: 36px 1.4fr 1fr; } .tr .share { display: none; }
   .tr.c4 { grid-template-columns: 1fr 1fr; } .tr.c4 > :nth-child(3) { display: none; }
   .tr.c3 { grid-template-columns: 1.4fr 1fr; } .tr.c3 > :nth-child(2) { display: none; }
+  .tr.hold { grid-template-columns: 36px 1fr; } .tr.hold > .amts { grid-column: 2; justify-content: flex-start; }
+  .tr.ev { grid-template-columns: 1fr; gap: 4px; } .tr.ev .r { text-align: left; }
+  .trace-row { padding-left: calc(var(--d) * 10px); } .trace-row .th4 { display: none; }
   .tiles { grid-template-columns: 1fr; }
   .bar { padding-left: 14px; } .bar input { font-size: 15px; } .bar button { padding: 11px 16px; }
 }

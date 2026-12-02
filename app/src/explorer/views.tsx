@@ -7,6 +7,7 @@ import type { ExplorerData } from './hooks';
 import { langName } from './geo';
 import { WorldMap } from '../ui/WorldMap';
 import { Addr, ago, Card, egg, Empty, friendly, KIND, short, Stack } from './ui';
+import { SftAddressCard } from './sftViews';
 
 const tx = (h: string) => `${endpoints.explorer}/transaction/${h}`;
 
@@ -206,6 +207,7 @@ export function AddressView({ raw, d }: { raw: string; d: ExplorerData }) {
           {!moves && <Empty>Loading…</Empty>}
         </div>
       </Card>
+      <SftAddressCard address={addr} />
     </div>
   );
 }

@@ -1,0 +1,9 @@
+{
+  "name": "Egg",
+  "symbol": "EGG",
+  "decimals": "9",
+  "description": "The plain egg. Every drop in Egg starts as one.",
+  "image": "https://app8930916503.tgcloud.ai/sft/egg.png",
+  "emoji": "🥚",
+  "kind_id": 1
+}

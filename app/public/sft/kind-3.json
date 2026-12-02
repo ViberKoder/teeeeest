@@ -1,0 +1,9 @@
+{
+  "name": "Diamond egg",
+  "symbol": "DIAMOND",
+  "decimals": "9",
+  "description": "A diamond egg: rare.",
+  "image": "https://app8930916503.tgcloud.ai/sft/diamond.png",
+  "emoji": "💎",
+  "kind_id": 3
+}

@@ -7,3 +7,4 @@ export * from './artifacts';
 export * from './tgwallet';
 export * from './launch';
 export * from './multi';
+export * from './multiDecode';

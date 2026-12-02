@@ -6,6 +6,8 @@ export const cfg = {
   apiUrl: ((env.VITE_API_URL as string) || '').replace(/\/$/, ''),
   network: ((env.VITE_NETWORK as string) === 'testnet' ? 'testnet' : 'mainnet') as Network,
   master: (env.VITE_JETTON_MASTER as string) || '',
+  /** the rare eggs' SFT minter (multi-jetton/); the bot's config overrides it inside Telegram */
+  sftMinter: (env.VITE_SFT_MINTER as string) || ((env.VITE_NETWORK as string) === 'testnet' ? '' : 'EQAJwWpo7WHkjS3_OxbvixmI73Rrq-MT5UUjev_M7LZgTI8w'),
   bot: (env.VITE_BOT_USERNAME as string) || 'hatchapp',
   /** the bot's own wallet: it writes the public stats beacon the explorer reads */
   vault: (env.VITE_VAULT_ADDRESS as string) || '',
