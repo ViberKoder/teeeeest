@@ -1,0 +1,35 @@
+[package]
+name = "egg-multi-jetton"
+description = "Egg Multi-Jetton (SFT): many token kinds per wallet"
+version = "0.1.0"
+license = "MIT"
+
+[toolchain]
+acton = "1.2.1"
+
+[contracts.MultiMinter]
+display-name = "MultiMinter"
+src = "contracts/MultiMinter.tolk"
+depends = ["MultiWallet"]
+
+[contracts.MultiWallet]
+display-name = "MultiWallet"
+src = "contracts/MultiWallet.tolk"
+depends = []
+
+[test]
+
+[fmt]
+width = 100
+ignore = []
+
+
+[import-mappings]
+acton = ".acton"
+contracts = "contracts"
+gen = "gen"
+tests = "tests"
+wrappers = "wrappers"
+
+# Check full Acton.toml reference and all available keys:
+# https://ton-blockchain.github.io/acton/docs/acton-toml
