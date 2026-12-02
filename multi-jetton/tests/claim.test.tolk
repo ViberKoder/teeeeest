@@ -60,7 +60,7 @@ get fun `test claim: new epoch credits only the delta, replay of the same payloa
         ),
     ).toHaveAllSuccessfulTxs();
     var amounts = amounts2(EGG, 150 * ONE, GOLD, 3 * ONE);
-    amounts.set(OBSIDIAN, 1 * ONE);
+    amounts.set(DIAMOND, 1 * ONE);
     val tree2 = oneLeafTree(env, amounts);
     val p2 = payloadFor(env, tree2, 2);
     expect(
@@ -76,7 +76,7 @@ get fun `test claim: new epoch credits only the delta, replay of the same payloa
     val a = walletOf(env, env.alice.address);
     expect(kindBalance(a, EGG)).toEqual(90 * ONE + 50 * ONE - 1); // +50 delta, -1 unit sent
     expect(kindBalance(a, GOLD)).toEqual(3 * ONE);
-    expect(kindBalance(a, OBSIDIAN)).toEqual(1 * ONE);
+    expect(kindBalance(a, DIAMOND)).toEqual(1 * ONE);
     // replay the very same payload (wallets re-send it on every transfer): no new tokens
     expect(
         transferKind(
@@ -89,7 +89,7 @@ get fun `test claim: new epoch credits only the delta, replay of the same payloa
         ),
     ).toHaveAllSuccessfulTxs();
     expect(kindBalance(a, EGG)).toEqual(140 * ONE - 2);
-    expect(kindBalance(a, OBSIDIAN)).toEqual(1 * ONE);
+    expect(kindBalance(a, DIAMOND)).toEqual(1 * ONE);
     expect(a.getClaimed(EGG)).toEqual(150 * ONE);
 }
 
@@ -658,21 +658,21 @@ get fun `test claim: garbage custom payload is rejected`() {
 get fun `test claim: a claim that would overflow the supply (2^120) is not granted, the rest of the operation still runs`() {
     val env = setupEnv();
     val nearMax = (1 << 120) - 10;
-    mintOk(env, OBSIDIAN, nearMax, env.alice.address);
-    val tree = oneLeafTree(env, amounts1(OBSIDIAN, 100));
+    mintOk(env, DIAMOND, nearMax, env.alice.address);
+    val tree = oneLeafTree(env, amounts1(DIAMOND, 100));
     val a = walletOf(env, env.alice.address);
     val res = transferKind(
         env,
         env.alice.address,
-        OBSIDIAN,
+        DIAMOND,
         1,
         env.bob.address,
         payloadFor(env, tree, 1),
     );
     expect(res).toHaveAllSuccessfulTxs();
-    expect(kindBalance(a, OBSIDIAN)).toEqual(nearMax - 1);
-    expect(a.getClaimed(OBSIDIAN)).toEqual(0);
-    expect(supplyOf(env, OBSIDIAN)).toEqual(nearMax);
+    expect(kindBalance(a, DIAMOND)).toEqual(nearMax - 1);
+    expect(a.getClaimed(DIAMOND)).toEqual(0);
+    expect(supplyOf(env, DIAMOND)).toEqual(nearMax);
 }
 
 get fun `test claim: gas with many kinds in one leaf`() {
@@ -712,7 +712,7 @@ get fun `test claim: the largest possible leaf (all kinds) fits into the 1M gas 
     var amounts: map<uint32, coins> = [];
     amounts.set(EGG, 5 * ONE);
     amounts.set(GOLD, ONE);
-    amounts.set(OBSIDIAN, ONE);
+    amounts.set(DIAMOND, ONE);
     amounts.set(COCOON, 3);
     amounts.set(BADGE, 1);
     var i = 0;
@@ -753,7 +753,7 @@ get fun `test claim: the largest possible leaf (all kinds) fits into the 1M gas 
         i += 1;
     }
     amounts2.set(GOLD, 2 * ONE);
-    amounts2.set(OBSIDIAN, 2 * ONE);
+    amounts2.set(DIAMOND, 2 * ONE);
     amounts2.set(COCOON, 4);
     amounts2.set(BADGE, 2);
     val tree2 = oneLeafTree(env, amounts2);
