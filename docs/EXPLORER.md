@@ -39,3 +39,19 @@ The previous explorer was removed and rebuilt: Google Sans Flex (self-hosted, OF
 * **Below:** the address bar (wallet, transaction hash, @username inside Telegram) and the explorer tabs: Holders, Claims, Signed roots, Token; a wallet page opens in place of the tab.
 
 Source: `app/src/explorer/`. All three pages keep their Content-Security-Policy.
+
+## Rare eggs (SFT)
+
+Tonviewer and TonAPI know jettons and NFTs, not our multi-kind standard (`multi-jetton/`): they show the minter as an unknown contract and each player's SFT wallet as an empty "jetton wallet". The explorer reads it itself:
+
+* **`#/sft`**: every kind (name, symbol, emoji from the contract; picture from `app/public/sft/`), what is in circulation against the cap, holders per kind, all holders with their balances, and the activity feed (transfers, claims, burns, new kinds), decoded.
+* **`#/address/<addr>`**: a "Rare eggs (SFT)" card under the EGG numbers: balances per kind, what was claimed from the game so far, and that owner's history. The SFT wallet address is computed locally (works before the wallet exists); if you paste an SFT wallet contract, it says whose it is.
+* **`#/tx/<hash>`** (hex or base64; the search box opens it too): the whole trace message by message: transfer request, claim reserve at the minter, claim grant, the resumed transfer, wallet → wallet, change. Above it, one line per egg move ("1 GOLD from A to B", "A claimed 2 GOLD").
+
+How it finds holders without an indexer: a wallet can only get eggs from the minter (mint), by claiming (it asks the minter to reserve) or from another wallet (internal transfer). So it starts at the minter's transactions and follows every internal transfer out of every wallet it finds, then reads all wallet storages in batches of 100 (toncenter v3 `accountStates`) and keeps only **genuine** wallets: the address must be the one the minter computes for that owner (same code, minter and cold key). That is fine in the browser up to a few thousand wallets (it stops at 3000 and says so). At game scale the same walk belongs in a small indexer that keeps the result in a table and serves it to the page.
+
+Sources: get-methods through TonAPI, transactions, traces and storage through toncenter v3 (`VITE_TONCENTER_KEY` raises its limit from about one request per second). The minter is `VITE_SFT_MINTER` (mainnet default `EQAJwWpo…TI8w`); inside Telegram the bot's `config` endpoint overrides it with the panel's `multi_minter`. Decoders live in the SDK (`sdk/src/multiDecode.ts`) and are tested against a real mainnet trace.
+
+**Metadata.** The minter keeps TEP-64 on-chain metadata (name, symbol, image, description: the owner panel can change it, with a button that fills in the Egg picture). Each kind's metadata is fixed when the kind is registered (name, symbol, emoji, decimals) and the contract has no message to change it, so pictures and descriptions per kind are served next to the app: `/sft/kind-<id>.json` (TEP-64 fields plus `kind_id`), `/sft/collection.json` and `/sft/<kind>.png|svg`. A new kind can carry an `image` from the start.
+
+The Mini App's "View on the blockchain" row opens this explorer on the player's own address.

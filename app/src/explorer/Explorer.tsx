@@ -8,8 +8,9 @@ import { ExplorerData, useExplorerData, useRoute } from './hooks';
 import { parseQuery } from './search';
 import { ago, compact, Count, egg, friendly } from './ui';
 import { AddressView, ClaimsView, HoldersView, MapView, RootsView, TokenView } from './views';
+import { SftView, TxView } from './sftViews';
 
-const TABS: [string, string][] = [['holders', 'Holders'], ['map', 'Map'], ['claims', 'Claims'], ['roots', 'Signed roots'], ['token', 'Token']];
+const TABS: [string, string][] = [['holders', 'Holders'], ['sft', 'Rare eggs'], ['map', 'Map'], ['claims', 'Claims'], ['roots', 'Signed roots'], ['token', 'Token']];
 
 const Eye = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M12 5C6.5 5 2.7 9 1.5 12c1.2 3 5 7 10.5 7s9.3-4 10.5-7C21.3 9 17.5 5 12 5Zm0 11.2a4.2 4.2 0 1 1 0-8.4 4.2 4.2 0 0 1 0 8.4Zm0-6.4a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z" fill="currentColor" /></svg>
@@ -34,6 +35,8 @@ export function Explorer() {
           {page === 'roots' && <RootsView d={d} />}
           {page === 'token' && <TokenView d={d} />}
           {page === 'address' && <AddressView raw={route[1] ?? ''} d={d} />}
+          {page === 'sft' && <SftView />}
+          {page === 'tx' && <TxView hash={route[1] ?? ''} />}
         </div>
         {d.err && <p className="err">{d.err}</p>}
       </section>
@@ -49,7 +52,7 @@ function Header() {
   return (
     <header className="top">
       <a className="brand" href="#/"><span className="logo">🥚</span><b>hatch<i>.tg</i></b></a>
-      <nav><a href="#explorer">Explorer</a><a href="#/token">Token</a><a href={`https://t.me/${cfg.bot}`}>Bot</a></nav>
+      <nav><a href="#explorer">Explorer</a><a href="#/sft">Rare eggs</a><a href="#/token">Token</a><a href={`https://t.me/${cfg.bot}`}>Bot</a></nav>
       <a className="cta" href={`https://t.me/${cfg.bot}`}>Open wallet</a>
     </header>
   );
@@ -106,7 +109,7 @@ function AddressBar({ d }: { d: ExplorerData }) {
     const parsed = parseQuery(q);
     setNote('');
     if (!parsed) return setNote('Enter a wallet address, a transaction hash or a @username');
-    if (parsed.kind === 'tx') return void window.open(`${endpoints.explorer}/transaction/${parsed.hash}`, '_blank');
+    if (parsed.kind === 'tx') { location.hash = `#/tx/${parsed.hash}`; return setQ(''); }
     if (parsed.kind === 'address') { location.hash = `#/address/${encodeURIComponent(friendly(parsed.address.toRawString()))}`; return setQ(''); }
     if (!d.inTelegram) return setNote('Usernames can be looked up inside Telegram. Paste a wallet address here.');
     setBusy(true);

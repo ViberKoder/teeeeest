@@ -240,6 +240,8 @@ function MetaCard({ st, off, onSend, adminMsg }: { st: MultiMinterState; off: bo
       <Field label="Символ"><input value={f.symbol} onChange={(e) => setF({ ...f, symbol: e.target.value })} maxLength={12} /></Field>
       <Field label="Описание"><input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={200} /></Field>
       <Field label="Картинка (https)"><input value={f.image} onChange={(e) => setF({ ...f, image: e.target.value })} /></Field>
+      <p className="hint">Картинки видов лежат рядом с приложением: <code>{location.origin}/sft/egg.png</code> (и golden, diamond, cocoon), описания по видам в <code>/sft/kind-N.json</code>. Эксплорер: <a href="/explorer/#/sft" target="_blank" rel="noreferrer">/explorer/#/sft</a>.</p>
+      <div className="actions"><Btn onClick={() => setF({ ...f, image: `${location.origin}/sft/egg.png`, description: f.description || 'Eggs of the Egg game: one contract, several kinds (egg, golden, diamond, cocoon), one wallet per player with a balance per kind.' })}>Подставить картинку Egg</Btn></div>
       <div className="actions"><Btn disabled={off || !ok} onClick={() => void onSend('Метаданные', [adminMsg(changeMinterMetadataBody(multiMetadata(f)))], (n) => n.state.metadata.name === f.name && n.state.metadata.symbol === f.symbol)}>Обновить в контракте</Btn></div>
     </Card>
   );

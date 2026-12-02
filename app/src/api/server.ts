@@ -126,7 +126,7 @@ export const api = {
   /** admin panel (the bot checks the Telegram account is an admin) */
   admin: <T = unknown>(input: Record<string, unknown>) => call<T>('/v1/admin', { method: 'POST', body: JSON.stringify(input) }),
   /** which token contract is active */
-  config: () => call<{ minter: string; network: string; bot: string }>('/v1/config', { method: 'POST', body: '{}' }),
+  config: () => call<{ minter: string; sftMinter?: string | null; network: string; bot: string }>('/v1/config', { method: 'POST', body: '{}' }),
   /** the bot pays a new player's first network fee (once per account) */
   gas: () => call<{ status: 'sent' | 'enough' }>('/v1/gas', { method: 'POST', body: '{}' }),
   /** live project numbers (explorer inside Telegram) */

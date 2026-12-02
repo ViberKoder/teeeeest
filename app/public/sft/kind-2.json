@@ -1,0 +1,9 @@
+{
+  "name": "Golden egg",
+  "symbol": "GOLD",
+  "decimals": "9",
+  "description": "A golden egg, a rare drop.",
+  "image": "https://app8930916503.tgcloud.ai/sft/golden.png",
+  "emoji": "🌟",
+  "kind_id": 2
+}

@@ -14,6 +14,10 @@ export async function applyRemoteConfig(): Promise<void> {
       Address.parseRaw(r.minter); // throws on garbage
       (cfg as { master: string }).master = r.minter;
     }
+    if (r?.sftMinter) {
+      Address.parse(r.sftMinter);
+      (cfg as { sftMinter: string }).sftMinter = r.sftMinter;
+    }
   } catch {
     /* keep the built-in value */
   }

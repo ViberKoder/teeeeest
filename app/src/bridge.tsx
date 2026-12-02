@@ -82,7 +82,9 @@ function Bridge({ host }: { host: HTMLElement }) {
       address: w.provider ? friendly(w.provider.address) : null,
       raw: w.provider ? w.provider.address.toRawString() : null,
       network: cfg.network,
-      explorer: w.provider ? `${endpoints.explorer}/${friendly(w.provider.address)}` : null,
+      // our own explorer: it reads the rare eggs (SFT), which Tonviewer can not show; it links on to Tonviewer for everything else
+      explorer: w.provider ? `${location.origin}/explorer/#/address/${encodeURIComponent(friendly(w.provider.address))}` : null,
+      tonviewer: w.provider ? `${endpoints.explorer}/${friendly(w.provider.address)}` : null,
       loading: d.loading,
       ton: str(d.ton),
       egg: { onchain: str(onchain), ready: str(d.ready), accruing: str(d.accruing), total: str(onchain + d.ready + d.accruing) },
