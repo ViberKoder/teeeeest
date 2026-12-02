@@ -33,10 +33,11 @@ export async function issued() {
 export async function credit({ tgId, amount, kind, ref, now }) {
   await ensureUser(tgId, now);
   if (amount <= 0n) return 'ok';
-  if ((await db.get(sql`SELECT banned AS b FROM users WHERE tg_id = ${tgId}`))?.b) return 'banned';
+  const who = await db.get(sql`SELECT banned AS b, squad AS sq FROM users WHERE tg_id = ${tgId}`);
+  if (who?.b) return 'banned';
   await db.insert(supply).values({ id: 1, issued: 0 }).onConflictDoNothing().run();
   // the unique ref decides who paid: only the request whose INSERT really created the row goes on to move the counter
-  const put = await db.insert(ledger).values({ tgId, amount: Number(amount), kind, ref, ts: now, squad: 0 }).onConflictDoNothing().returning().run();
+  const put = await db.insert(ledger).values({ tgId, amount: Number(amount), kind, ref, ts: now, squad: Number(who?.sq ?? 0) }).onConflictDoNothing().returning().run();
   if (!put.length) return 'again';
   // amounts travel as text: 1e18 does not fit a JS number exactly once it is summed
   const a = amount.toString();

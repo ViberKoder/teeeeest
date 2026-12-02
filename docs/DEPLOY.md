@@ -1,5 +1,7 @@
 # Deploy
 
+> **Mainnet:** follow [`MAINNET.md`](MAINNET.md) (limits, the no-secret deployment path, verification). This page is the testnet walkthrough.
+
 Do everything on **testnet** first. Tools: Node 20+, [Acton](https://ton-blockchain.github.io/acton/) 1.2+ (only to rebuild the contracts; the compiled bytecode is committed in `contracts/artifacts`).
 
 ## 0. Build and test

@@ -1,17 +1,16 @@
 /**
- * Deploys the EGG minter.
+ * Option B: deploys the minter FROM A THROWAWAY DEPLOYER WALLET, exactly as the plan from `launch-plan` describes (same address).
+ * The deployer is a fresh wallet (`npm run gen-wallet`) you fund with ~1 TON; it holds nothing afterwards and is NOT the admin.
+ * The mnemonic goes into the environment of YOUR machine only — never into a chat, an issue or a file in the repository.
  *
- *   DEPLOYER_MNEMONIC="…" ADMIN_ADDRESS=… PUBLISHER_KEY=<ed25519 public key, hex> MAX_SUPPLY=100000000000000000000 \
- *   NAME=Egg SYMBOL=EGG IMAGE=https://… NETWORK=testnet TONCENTER_KEY=… npm run deploy-minter
+ *   NETWORK=mainnet CONFIRM_MAINNET=yes DEPLOYER_MNEMONIC="…" TONCENTER_KEY=… npm run deploy-minter -w @egg/server
  *
- * ADMIN_ADDRESS should be a cold wallet (later a multisig). It can rotate the signing key, tighten limits and
- * change metadata — it cannot mint. PUBLISHER_KEY is the public key whose signatures make Merkle roots valid; the contract rate-limits what it can promise.
- * Amounts are jetton units (decimals 9 ⇒ 1 EGG = 1 000 000 000).
+ * (Option A needs no mnemonic at all: open the deeplink of the plan in the wallet app that pays — see docs/MAINNET.md.)
  */
-import { Address, toNano } from '@ton/core';
+import { Address, Cell, loadStateInit, SendMode, toNano } from '@ton/core';
 import { mnemonicToPrivateKey } from '@ton/crypto';
-import { internal, SendMode, TonClient, WalletContractV5R1 } from '@ton/ton';
-import { eggMinterCode, minterStateInit, onchainMetadata, topUpBody } from '@egg/sdk';
+import { internal, TonClient, WalletContractV5R1 } from '@ton/ton';
+import { readFileSync } from 'node:fs';
 
 const need = (k: string) => {
   const v = process.env[k];
@@ -20,53 +19,31 @@ const need = (k: string) => {
 };
 
 async function main() {
-  const testnet = (process.env.NETWORK ?? 'testnet') === 'testnet';
+  const network = (process.env.NETWORK ?? 'testnet') as 'mainnet' | 'testnet';
+  const testnet = network === 'testnet';
+  if (!testnet && process.env.CONFIRM_MAINNET !== 'yes') throw new Error('This spends real TON and can not be undone. Set CONFIRM_MAINNET=yes to go on.');
+  const plan = JSON.parse(readFileSync(`.launch/${network}.json`, 'utf8'));
   const client = new TonClient({
     endpoint: testnet ? 'https://testnet.toncenter.com/api/v2/jsonRPC' : 'https://toncenter.com/api/v2/jsonRPC',
     apiKey: process.env.TONCENTER_KEY,
   });
   const keys = await mnemonicToPrivateKey(need('DEPLOYER_MNEMONIC').trim().split(/\s+/));
   const deployer = client.open(WalletContractV5R1.create({ workchain: 0, publicKey: keys.publicKey, walletId: { networkGlobalId: testnet ? -3 : -239 } }));
-
-  // Limits can only be tightened later, so choose them deliberately. Refuse the dangerous defaults.
-  const maxSupply = BigInt(need('MAX_SUPPLY'));
-  const maxGrowth = BigInt(need('MAX_GROWTH'));
-  const periodSeconds = Number(process.env.PERIOD_SECONDS ?? 3600);
-  const admin = Address.parse(need('ADMIN_ADDRESS'));
-  const publisherKey = Buffer.from(need('PUBLISHER_KEY'), 'hex');
-  if (publisherKey.length !== 32) throw new Error('PUBLISHER_KEY must be 32 bytes of hex');
-  if (maxGrowth <= 0n || maxGrowth > maxSupply) throw new Error('MAX_GROWTH must be in (0, MAX_SUPPLY]');
-  if (maxGrowth * 20n > maxSupply * BigInt(Math.max(1, Math.floor(86_400 / periodSeconds)))) console.warn('warning: MAX_GROWTH allows more than 5% of the supply per day');
-  if (!Number.isInteger(periodSeconds) || periodSeconds < 60) throw new Error('PERIOD_SECONDS must be an integer >= 60');
-
-  const { init, address } = minterStateInit(
-    {
-      maxSupply,
-      admin,
-      publisherKey,
-      maxGrowth,
-      periodSeconds,
-      metadata: onchainMetadata({
-        name: process.env.NAME ?? 'Egg',
-        symbol: process.env.SYMBOL ?? 'EGG',
-        decimals: Number(process.env.DECIMALS ?? 9),
-        description: process.env.DESCRIPTION ?? 'Hatch eggs. Earn EGG.',
-        image: process.env.IMAGE,
-      }),
-    },
-    eggMinterCode,
-  );
-  console.log('deployer:', deployer.address.toString({ testOnly: testnet }));
-  console.log('minter  :', address.toString({ testOnly: testnet }));
-  if (await client.isContractDeployed(address)) return console.log('already deployed');
+  const minter = Address.parse(plan.minterRaw);
+  const init = loadStateInit(Cell.fromBase64(plan.initBocBase64).beginParse());
+  console.log('deployer:', deployer.address.toString({ testOnly: testnet, bounceable: false }));
+  console.log('minter  :', plan.minter);
+  if (await client.isContractDeployed(minter)) return console.log('already deployed');
+  const have = await deployer.getBalance();
+  if (have < toNano('0.6')) throw new Error(`the deployer holds ${Number(have) / 1e9} TON; fund it with about 1 TON first`);
 
   await deployer.sendTransfer({
     seqno: await deployer.getSeqno(),
     secretKey: keys.secretKey,
     sendMode: SendMode.PAY_GAS_SEPARATELY,
-    messages: [internal({ to: address, value: toNano('0.2'), init, bounce: false, body: topUpBody() })],
+    messages: [internal({ to: minter, value: BigInt(plan.deployValueNano), init, bounce: false, body: Cell.fromBase64(plan.bodyBocBase64) })],
   });
-  console.log('deploy sent. Put the minter address into the server (JETTON_MASTER_ADDRESS) and the app (VITE_JETTON_MASTER).');
+  console.log('deployment sent. In a minute run: npm run verify-launch -w @egg/server');
 }
 main().catch((e) => {
   console.error(e);

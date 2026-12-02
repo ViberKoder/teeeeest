@@ -32,7 +32,21 @@ export interface StatsReply {
   /** players per interface language: where the eggs travel */
   langs?: [string, number][];
 }
-export interface TasksReply { claim: boolean; transfer: boolean; reward: { claim: string; transfer: string }; error?: string }
+export interface TaskItem { id: string; title: string; hint: string; done: boolean; reward: string; chain?: boolean }
+export interface TasksReply { list: TaskItem[]; claim: boolean; transfer: boolean; reward: { claim: string; transfer: string }; error?: string }
+export interface SquadInfo { id: number; name: string; link: string | null; members: number; score: string; rank: number | null; owner?: number }
+export interface SquadReply {
+  me: SquadInfo | null;
+  members: { rank: number; id: number; name: string; score: string }[];
+  board: { rank: number; id: number; name: string; link: string | null; members: number; score: string }[];
+  week: number; endsAt: number; nextChangeAt: number; prizes: string[];
+}
+export interface LeaderboardReply {
+  scope: 'week' | 'all';
+  top: { rank: number; id: number; name: string; premium: boolean; score: string }[];
+  me: { id: number; rank: number | null; score: string };
+  endsAt: number | null;
+}
 export interface LookupReply { found: boolean; address?: string | null; ledger?: string; since?: number; entitlement?: Entitlement | null }
 
 export class ApiError extends Error {
@@ -100,6 +114,10 @@ export const api = {
   gas: () => call<{ status: 'sent' | 'enough' }>('/v1/gas', { method: 'POST', body: '{}' }),
   /** live project numbers (explorer inside Telegram) */
   stats: (days = false) => call<StatsReply>('/v1/stats', { method: 'POST', body: JSON.stringify({ days }) }),
+  /** squads: state, create, join, leave, find, info (everything happens inside the app) */
+  squad: (input: Record<string, unknown> = {}) => call<SquadReply & { found?: { id: number; name: string; members: number }[]; squad?: { id: number; name: string; members: number; link: string | null } | null }>('/v1/squad', { method: 'POST', body: JSON.stringify(input) }),
+  /** players ranked by what they earned by playing */
+  leaderboard: (scope: 'week' | 'all' = 'week') => call<LeaderboardReply>('/v1/leaderboard', { method: 'POST', body: JSON.stringify({ scope }) }),
   /** the small one-time tasks (first claim, first transfer to a friend); verified on the chain by the bot */
   tasks: () => call<TasksReply>('/v1/tasks', { method: 'POST', body: '{}' }),
   /** internal data for a wallet or @username, to compare with the chain */

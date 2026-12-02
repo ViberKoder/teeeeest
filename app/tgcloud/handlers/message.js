@@ -1,6 +1,6 @@
 // Private chat commands: /start (with send- links), /send, /balance, and for admins /post and /stats. In groups: forwards of the Egg post pay.
 import { api, db } from 'sdk';
-import { eq } from 'sdk/db';
+import { eq, sql } from 'sdk/db';
 import { chats } from '../schema.js';
 import { getSettings } from '../lib/settings.js';
 import { POST_FORWARD_MIN_MEMBERS } from '../lib/config.js';
@@ -61,9 +61,15 @@ export default async function (m) {
       const amount = (raw ?? '').replace('p', '.');
       if (USER.test(who ?? '')) return sendLink(m.chat.id, true, who, /^\d+(\.\d+)?$/.test(amount) ? amount : '');
     }
+    // a squad invitation that arrived as a bot link: the button opens the app, which asks to confirm joining
+    const sq = /^squad_(\d{1,9})$/.exec(p)?.[1];
+    if (sq) {
+      const row = await db.get(sql`SELECT name FROM squads WHERE id = ${Number(sq)}`);
+      if (row) return say(m.chat.id, `You are invited to the squad <b>${esc(row.name)}</b>. Hatch together: the best squads of the week win EGG.`, openWallet('Open squad', `?squad=${Number(sq)}`));
+    }
     return say(
       m.chat.id,
-      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
+      '<b>Hatch eggs. Earn EGG.</b>\n\n• Tap <b>Hatch</b> under the Egg post once a day: +1 EGG\n• Send an egg to a friend who has never played: type <code>@' + BOT_USERNAME + '</code> in a chat — you both get +1 (+3 with Telegram Premium). One egg per friend, ever; they can send one back\n• Send an egg into a <b>channel</b>: every new player gets one for 24 hours\n• Forward the Egg post to your chats and channels\n• Join or create a <b>squad</b> in the app: the best squads of the week win EGG\n• <code>/send @username 10</code> — send EGG, even to someone who never opened the wallet\n\nYour EGG live in a wallet only you hold the key to. 1 000 000 000 eggs exist, no more.',
       openWallet(),
     );
   }

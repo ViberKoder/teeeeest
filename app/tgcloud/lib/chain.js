@@ -1,6 +1,11 @@
 import { fetch } from 'sdk';
 import { TONCENTER } from './config.js';
-import { TONCENTER_KEY } from './publisherkey.js';
+import * as keys from './publisherkey.js';
+
+const TONCENTER_KEY = keys.TONCENTER_KEY;
+// optional: a tonapi.io key (publisherkey.js `TONAPI_KEY`). Without one the free anonymous limit (about 1 request/s) applies: fine for a test, not for a launch.
+const TONAPI_HEADERS = keys.TONAPI_KEY ? { Authorization: `Bearer ${keys.TONAPI_KEY}` } : {};
+const tonapi = (url) => fetch(url, { headers: TONAPI_HEADERS });
 
 async function post(method, body) {
   const r = await fetch(`${TONCENTER}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': TONCENTER_KEY }, body: JSON.stringify(body) });
@@ -16,7 +21,7 @@ const TONAPI = TONCENTER.includes('testnet') ? 'https://testnet.tonapi.io/v2' : 
 /** Runs a getter; null when the contract answers with an error (unknown epoch, not deployed…). */
 async function get(address, method, args = []) {
   const q = args.length ? `?${args.map((a) => `args=${a}`).join('&')}` : '';
-  const r = await fetch(`${TONAPI}/blockchain/accounts/${address}/methods/${method}${q}`);
+  const r = await tonapi(`${TONAPI}/blockchain/accounts/${address}/methods/${method}${q}`);
   if (r.status === 429 || r.status >= 500) throw new Error(`tonapi ${method}: ${r.status}`);
   const j = await r.json().catch(() => null);
   return j && j.exit_code === 0 ? j.stack : null;
@@ -39,7 +44,7 @@ export async function publicKeyOf(wallet) {
 }
 
 export async function balanceOf(address) {
-  const r = await fetch(`${TONAPI}/accounts/${address}`);
+  const r = await tonapi(`${TONAPI}/accounts/${address}`);
   if (r.status === 404) return 0n;
   if (!r.ok) throw new Error(`tonapi account ${r.status}`);
   return BigInt((await r.json()).balance ?? 0);
@@ -65,7 +70,7 @@ export async function publisherKeyOf(minter) {
 
 /** The EGG a wallet holds on-chain (jetton units), 0n when it has no jetton wallet yet. Used to verify the "first claim" task. */
 export async function jettonBalanceOf(address, minter) {
-  const r = await fetch(`${TONAPI}/accounts/${address}/jettons/${minter}`);
+  const r = await tonapi(`${TONAPI}/accounts/${address}/jettons/${minter}`);
   if (r.status === 404) return 0n;
   if (!r.ok) throw new Error(`tonapi jetton ${r.status}`);
   return BigInt((await r.json()).balance ?? 0);
@@ -73,7 +78,7 @@ export async function jettonBalanceOf(address, minter) {
 
 /** True once the wallet has sent EGG to another address (the "first transfer" task). Looks at the wallet's recent jetton history. */
 export async function hasSentJetton(address, minter) {
-  const r = await fetch(`${TONAPI}/accounts/${address}/jettons/${minter}/history?limit=50`);
+  const r = await tonapi(`${TONAPI}/accounts/${address}/jettons/${minter}/history?limit=50`);
   if (r.status === 404) return false;
   if (!r.ok) throw new Error(`tonapi history ${r.status}`);
   const events = (await r.json()).events ?? [];

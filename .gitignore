@@ -21,3 +21,6 @@ app/tgcloud/lib/opkey.js
 app/tgcloud/lib/publisherkey.js
 
 app/dist-explorer/
+
+# mainnet launch plans (public values, but they pin one minter address)
+server/.launch/
